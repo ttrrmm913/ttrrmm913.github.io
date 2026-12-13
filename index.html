@@ -917,53 +917,127 @@ for(const leg of [legL,legR]){leg.f=new THREE.Bone();leg.f.position.y=-.66;leg.j
 bones.push(spine,chest,headB,legL.f,legR.f);
 const halfway=()=>helpers.forEach(([h,p])=>h.quaternion.identity().slerp(p.quaternion,.5));
 {
-  const prims=[];
-  // 始点、終点、太さ(両端)、骨番号、前後の扁平率
-  const cap=(a,b,ra,rb,bone,f=1)=>prims.push({a,d:[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ra,rb,bone,f});
-  // やせ型の成人男性(約7.5頭身)
-  // 参考モデルの寸法に合わせた、起伏の少ない自然な人型
-  cap([-.125,0,0],[.125,0,0],.17,.17,0,.9);cap([0,.1,0],[0,.52,0],.2,.215,0,1.08);
-  cap([-.07,.3,0],[.07,.3,0],.18,.18,0,.95);cap([-.09,.6,0],[.09,.6,0],.205,.205,0,1.03);
-  cap([-.13,.75,0],[.13,.75,0],.19,.19,0,1.05);cap([-.27,.83,0],[.27,.83,0],.115,.115,0,.85);
-  for(const s of [-1,1])cap([0,1.03,0],[s*.24,.89,0],.07,.06,0);
-  cap([0,.9,0],[0,1.2,0],.115,.1,0);cap([0,1.33,0],[0,1.38,0],.14,.145,0,.85);cap([0,1.25,-.04],[0,1.31,-.01],.08,.125,0);
+  const prims=[], cuts=[];
+  // 始点、終点、太さ(両端)、骨番号、前後の扁平率、ブレンド半径
+  const cap=(a,b,ra,rb,bone,f=1,s=.045)=>prims.push({a,d:[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ra,rb,bone,f,s});
+  const cut=(a,b,ra,rb,f=1,s=.025)=>cuts.push({a,d:[b[0]-a[0],b[1]-a[1],b[2]-a[2]],ra,rb,f,s});
+  // 引き締まったアスリート体型(約7.5頭身): 骨格・筋肉の起伏と溝をSDFで造形
+  // 骨盤・臀部・腰
+  cap([-.095,-.01,.01],[.095,-.01,.01],.145,.145,0,.92,.045);
+  cap([0,.08,0],[0,.48,0],.185,.20,0,1.08,.055);
+  for(const s of [-1,1]){
+    cap([s*.075,-.05,.055],[s*.085,.05,.045],.105,.095,0,.9,.04); // 大臀筋
+    cap([s*.105,.16,-.01],[s*.13,.42,-.01],.095,.105,0,1.05,.04); // 外腹斜筋
+    for(let k=0;k<3;k++)cap([s*.042,.22+k*.11,-.115],[s*.048,.27+k*.11,-.118],.042,.044,0,.75,.022); // 腹直筋
+  }
+  // 胸部・大胸筋・広背筋・肩甲骨・脊柱起立筋
+  cap([-.09,.58,0],[.09,.58,0],.195,.195,0,1.06,.055);
+  cap([-.13,.74,.01],[.13,.74,.01],.185,.185,0,1.08,.055);
+  cap([-.24,.81,.01],[.24,.81,.01],.095,.095,0,.9,.05);
+  for(const s of [-1,1]){
+    cap([s*.035,.66,-.112],[s*.21,.76,-.075],.084,.068,0,.72,.04); // 大胸筋
+    cap([s*.12,.52,.04],[s*.21,.74,.045],.095,.105,0,1.05,.045);   // 広背筋
+    cap([s*.09,.68,.095],[s*.16,.82,.085],.065,.058,0,.85,.035);   // 肩甲骨
+    cap([s*.042,.22,.092],[s*.052,.68,.092],.052,.058,0,.85,.035); // 脊柱起立筋
+    cap([0,1.03,.02],[s*.24,.86,.01],.082,.068,0,.95,.045);        // 僧帽筋
+    cap([s*.03,.92,-.065],[s*.19,.87,-.055],.026,.022,0,.9,.02);   // 鎖骨
+    cap([s*.045,1.12,.01],[s*.015,.94,-.055],.034,.028,0,.95,.025);// 胸鎖乳突筋
+  }
+  // 首・頭部・顔面(顎・頬骨・眉弓・鼻筋・耳)
+  cap([0,.90,.01],[0,1.14,.005],.115,.102,0,.96,.04);
+  cap([0,1.28,.015],[0,1.34,.01],.138,.142,0,.88,.04);            // 頭蓋
+  cap([0,1.165,-.072],[0,1.265,-.022],.048,.116,0,.92,.04);       // 顎先〜顔面
+  cap([0,1.255,-.128],[0,1.315,-.12],.016,.018,0,.85,.015);       // 鼻筋
+  for(const s of [-1,1]){
+    cap([s*.025,1.325,-.118],[s*.075,1.32,-.098],.022,.018,0,.85,.018); // 眉弓
+    cap([s*.055,1.26,-.098],[s*.085,1.28,-.068],.032,.028,0,.9,.02);    // 頬骨
+    cap([s*.122,1.25,.01],[s*.126,1.30,.015],.022,.024,0,.65,.015);     // 耳
+  }
+  // 腕・脚・ブーツ
   for(const s of [-1,1]){
     const arm=s<0?1:3, leg=s<0?5:7;
-    const A=t=>[s*(.36+Math.sin(.75)*t),.84-Math.cos(.75)*t,0], L=t=>[s*(.17+Math.sin(.08)*t),-.05-Math.cos(.08)*t,0];
-    cap(A(0),A(.2),.12,.097,arm);cap(A(.2),A(.5),.097,.076,arm);
-    cap(A(.5),A(.65),.078,.083,arm+1);cap(A(.65),A(.94),.082,.052,arm+1);
-    cap(L(0),L(.72),.138,.092,leg);
-    cap(L(.72),L(.93),.093,.103,leg+1);cap(L(.93),L(1.38),.1,.056,leg+1);
-    const an=L(1.38);cap(an,[an[0],an[1]-.025,-.2],.07,.055,s<0?16:17);
+    const A=t=>[s*(.36+Math.sin(.75)*t),.84-Math.cos(.75)*t,0], L=t=>[s*(.155+Math.sin(.09)*t),-.05-Math.cos(.09)*t,0];
+    const a0=A(0), a1=A(.18), a2=A(.48), a3=A(.64), a4=A(.94);
+    cap(a0,a1,.122,.102,arm,1,.04);                                // 三角筋
+    cap([a0[0],a0[1]+.02,a0[2]-.02],[a1[0],a1[1],a1[2]-.015],.095,.082,arm,.95,.035);
+    cap(a1,a2,.096,.074,arm,1,.035);                               // 上腕
+    cap([a1[0],a1[1]-.02,a1[2]-.022],[a2[0],a2[1]+.02,a2[2]-.018],.072,.058,arm,.9,.028); // 上腕二頭筋
+    cap([a1[0],a1[1]-.02,a1[2]+.022],[a2[0],a2[1]+.02,a2[2]+.018],.072,.056,arm,.9,.028); // 上腕三頭筋
+    cap(a2,a3,.076,.084,arm+1,1,.03);                              // 前腕(腕橈骨筋)
+    cap(a3,a4,.082,.048,arm+1,1,.03);                              // 前腕〜手首
+    const l0=L(0), l1=L(.70), l2=L(.92), l3=L(1.38);
+    cap(l0,l1,.132,.092,leg,1,.045);                               // 大腿
+    cap([l0[0],l0[1]-.08,l0[2]-.03],[l1[0],l1[1]+.06,l1[2]-.025],.102,.072,leg,.9,.035); // 大腿四頭筋
+    cap([l1[0],l1[1]+.02,l1[2]-.035],[l1[0],l1[1]-.04,l1[2]-.035],.058,.052,leg,.85,.025); // 膝蓋骨
+    cap(l1,l2,.092,.106,leg+1,1,.035);                             // 膝〜ふくらはぎ上部
+    cap([l1[0],l1[1]-.12,l1[2]+.032],[l2[0],l2[1]-.04,l2[2]+.035],.078,.082,leg+1,.9,.03); // 腓腹筋
+    cap(l2,l3,.102,.058,leg+1,1,.03);                              // すね〜足首
+    const an=l3, fb=s<0?16:17;
+    cap([an[0],an[1]+.01,an[2]+.02],[an[0],an[1]-.025,an[2]-.19],.068,.054,fb,.95,.025); // 足甲
+    cap([an[0],an[1]-.035,an[2]+.035],[an[0],an[1]-.035,an[2]-.21],.06,.05,fb,.7,.02); // ソール
+  }
+  // 筋肉の溝・くぼみ(減算SDF)
+  cut([0,.58,-.172],[0,.80,-.162],.014,.016,1,.02);                 // 胸筋の谷間
+  cut([0,.18,-.158],[0,.54,-.158],.012,.014,1,.02);                 // 腹筋の縦線
+  cut([0,.18,.152],[0,.78,.152],.014,.016,1,.025);                  // 背骨の溝
+  for(const s of [-1,1]){
+    cut([s*.04,.96,-.08],[s*.16,.91,-.07],.02,.018,1,.02);         // 鎖骨上のくぼみ
+    cut([s*.052,1.312,-.158],[s*.082,1.312,-.148],.018,.018,1,.02);// 眼窩のわずかな陰影
+  }
+  for(const c of prims){
+    const r=Math.max(c.ra,c.rb)/Math.sqrt(c.f)+c.s+.08;
+    c.x0=Math.min(c.a[0],c.a[0]+c.d[0])-r;c.x1=Math.max(c.a[0],c.a[0]+c.d[0])+r;
+    c.y0=Math.min(c.a[1],c.a[1]+c.d[1])-r;c.y1=Math.max(c.a[1],c.a[1]+c.d[1])+r;
+    c.z0=Math.min(c.a[2],c.a[2]+c.d[2])-r;c.z1=Math.max(c.a[2],c.a[2]+c.d[2])+r;
+    const d2=c.d[0]*c.d[0]+c.d[1]*c.d[1]+c.d[2]*c.d[2]*c.f*c.f;
+    c.inv=d2>1e-8?1/d2:0;c.sf=1/Math.sqrt(c.f);
+  }
+  for(const c of cuts){
+    const r=Math.max(c.ra,c.rb)/Math.sqrt(c.f)+c.s+.06;
+    c.y0=Math.min(c.a[1],c.a[1]+c.d[1])-r;c.y1=Math.max(c.a[1],c.a[1]+c.d[1])+r;
+    const d2=c.d[0]*c.d[0]+c.d[1]*c.d[1]+c.d[2]*c.d[2]*c.f*c.f;
+    c.inv=d2>1e-8?1/d2:0;c.sf=1/Math.sqrt(c.f);
   }
   const dists=new Array(prims.length);
+  function capD(c,x,y,z){
+    const d=c.d, px=x-c.a[0], py=y-c.a[1], pz=(z-c.a[2])*c.f, dz=d[2]*c.f;
+    const t=Math.max(0,Math.min(1,(px*d[0]+py*d[1]+pz*dz)*c.inv));
+    const qx=px-d[0]*t, qy=py-d[1]*t, qz=pz-dz*t;
+    return (Math.sqrt(qx*qx+qy*qy+qz*qz)-c.ra-(c.rb-c.ra)*t)*c.sf;
+  }
   function sdf(x,y,z){
     let m=9;
     for(let i=0;i<prims.length;i++){
-      const c=prims[i], d=c.d, px=x-c.a[0], py=y-c.a[1], pz=(z-c.a[2])*c.f, dz=d[2]*c.f;
-      const t=Math.max(0,Math.min(1,(px*d[0]+py*d[1]+pz*dz)/(d[0]*d[0]+d[1]*d[1]+dz*dz)));
-      const qx=px-d[0]*t, qy=py-d[1]*t, qz=pz-dz*t;
-      const v=(Math.sqrt(qx*qx+qy*qy+qz*qz)-c.ra-(c.rb-c.ra)*t)/Math.sqrt(c.f);
-      dists[i]=v;
-      const h=Math.max(0,.06-Math.abs(m-v))/.06;m=Math.min(m,v)-h*h*.015;
+      const c=prims[i], v=capD(c,x,y,z);dists[i]=v;
+      const h=Math.max(0,c.s-Math.abs(m-v))/c.s;m=Math.min(m,v)-h*h*c.s*.25;
+    }
+    for(let i=0;i<cuts.length;i++){
+      const c=cuts[i], v=-capD(c,x,y,z);
+      const h=Math.max(0,c.s-Math.abs(m-v))/c.s;m=Math.max(m,v)+h*h*c.s*.25;
     }
     return m;
   }
-  // サーフェイスネッツで表面をポリゴン化
-  const st=.024, lo=[-1.12,-1.64,-.38], n=[94,137,31];
+  // 高精細サーフェイスネッツ(Yスライス枝刈り) + Taubinスムージング
+  const st=.016, lo=[-1.08,-1.64,-.34], n=[136,201,44];
   const id=(i,j,k)=>i+n[0]*(j+n[1]*k), val=new Float32Array(n[0]*n[1]*n[2]), vid=new Int32Array(val.length).fill(-1);
-  for(let k=0;k<n[2];k++)for(let j=0;j<n[1];j++)for(let i=0;i<n[0];i++)val[id(i,j,k)]=sdf(lo[0]+i*st,lo[1]+j*st,lo[2]+k*st);
-  const pos_=[], nor=[], si=[], sw=[], index=[], tone=[];
-  // 赤と青のスーツ:赤い覆面、胸の両脇と腕の内側が青、腹は赤のV字、下半身は青、ブーツと手袖は赤
-  function suit(x,y,z){
-    const ax=Math.abs(x), u=ax-.36, v=.84-y;
-    const along=u*Math.sin(.75)+v*Math.cos(.75), perp=u*Math.cos(.75)-v*Math.sin(.75);
-    const RED='#d92b2f', BLUE='#2b62b8';
-    if(y>1.2||y<-.85)return RED;
-    if(ax>.33&&y>-.3&&along>.02)return (along<.45&&perp<-.02)?BLUE:RED;
-    if(y<.05+ax*1.45||(y<.76&&ax>.155))return BLUE;
-    return RED;
+  for(let j=0;j<n[1];j++){
+    const y=lo[1]+j*st, ap=prims.filter(c=>y>=c.y0&&y<=c.y1), ac=cuts.filter(c=>y>=c.y0&&y<=c.y1);
+    for(let k=0;k<n[2];k++){
+      const z=lo[2]+k*st;
+      for(let i=0;i<n[0];i++){
+        const x=lo[0]+i*st;let m=9;
+        for(let q=0;q<ap.length;q++){
+          const c=ap[q];if(x<c.x0||x>c.x1||z<c.z0||z>c.z1)continue;
+          const v=capD(c,x,y,z), h=Math.max(0,c.s-Math.abs(m-v))/c.s;m=Math.min(m,v)-h*h*c.s*.25;
+        }
+        if(m<.12)for(let q=0;q<ac.length;q++){
+          const c=ac[q], v=-capD(c,x,y,z), h=Math.max(0,c.s-Math.abs(m-v))/c.s;m=Math.max(m,v)+h*h*c.s*.25;
+        }
+        val[id(i,j,k)]=m;
+      }
+    }
   }
+  const pos_=[], index=[], quads=[];
   for(let k=0;k<n[2]-1;k++)for(let j=0;j<n[1]-1;j++)for(let i=0;i<n[0]-1;i++){
     const sum=[0,0,0];let count=0;
     for(let c=0;c<8;c++)for(const bit of [1,2,4]){
@@ -974,21 +1048,8 @@ const halfway=()=>helpers.forEach(([h,p])=>h.quaternion.identity().slerp(p.quate
       for(let x=0;x<3;x++)sum[x]+=(c>>x&1)+((e>>x&1)-(c>>x&1))*t;
     }
     if(!count)continue;
-    const [x,y,z]=[i,j,k].map((g,a)=>lo[a]+(g+sum[a]/count)*st), h=.01;
-    const nv=new V(sdf(x+h,y,z)-sdf(x-h,y,z),sdf(x,y+h,z)-sdf(x,y-h,z),sdf(x,y,z+h)-sdf(x,y,z-h)).normalize();
-    vid[id(i,j,k)]=pos_.length/3;pos_.push(x,y,z);nor.push(nv.x,nv.y,nv.z);col.set(suit(x,y,z)).convertSRGBToLinear();tone.push(col.r,col.g,col.b);
-    // 近い骨ほど重く(関節は滑らかに混ざる)
-    sdf(x,y,z);
-    const near=Math.min(...dists), w=new Array(18).fill(0);
-    prims.forEach((c,q)=>w[c.bone]=Math.max(w[c.bone],Math.exp(-(dists[q]-near)/(y>.5&&Math.abs(x)<.55||y>-.3&&y<.15?.065:.035))));
-    const sum_=w.reduce((a,v)=>a+v,0);w.forEach((v,b)=>w[b]=v/sum_);
-    [1,3,5,7].forEach((b,q)=>{const m=Math.min(w[0],w[b]);w[0]-=m;w[b]-=m;w[9+q]=2*m});
-    // 胴体の重みは高さに応じて 腰→背骨→胸→頭 に分ける
-    const ss=(a,b)=>{const t=Math.max(0,Math.min(1,(y-a)/(b-a)));return t*t*(3-2*t)};
-    const k1=ss(0,.35), k2=ss(.35,.68), k3=ss(1.07,1.23), t0=w[0];
-    w[0]=t0*(1-k1);w[13]+=t0*k1*(1-k2);w[14]+=t0*k2*(1-k3);w[15]+=t0*k3;
-    const top=w.map((v,b)=>[v,b]).sort((a,b)=>b[0]-a[0]).slice(0,4), tot=top.reduce((a,t)=>a+t[0],0);
-    for(const [v,b] of top){si.push(b);sw.push(v/tot)}
+    vid[id(i,j,k)]=pos_.length/3;
+    pos_.push(lo[0]+(i+sum[0]/count)*st,lo[1]+(j+sum[1]/count)*st,lo[2]+(k+sum[2]/count)*st);
   }
   const step3=[1,n[0],n[0]*n[1]];
   for(let k=1;k<n[2]-1;k++)for(let j=1;j<n[1]-1;j++)for(let i=1;i<n[0]-1;i++){
@@ -996,37 +1057,173 @@ const halfway=()=>helpers.forEach(([h,p])=>h.quaternion.identity().slerp(p.quate
     for(let a=0;a<3;a++){
       const inside=val[p]<0;
       if(inside===(val[p+step3[a]]<0))continue;
-      const u=step3[(a+1)%3], v=step3[(a+2)%3];
-      const q=[vid[p-u-v],vid[p-v],vid[p],vid[p-u]];
+      const u=step3[(a+1)%3], v=step3[(a+2)%3], q=[vid[p-u-v],vid[p-v],vid[p],vid[p-u]];
       if(!inside)q.reverse();
-      index.push(q[0],q[1],q[2],q[0],q[2],q[3]);
+      quads.push(q[0],q[1],q[2],q[3]);index.push(q[0],q[1],q[2],q[0],q[2],q[3]);
     }
   }
+  const vc=pos_.length/3, P=new Float32Array(pos_), acc=new Float32Array(vc*3), deg=new Uint16Array(vc);
+  for(const lam of [.45,-.47,.45,-.47,.45,-.47]){
+    acc.fill(0);deg.fill(0);
+    for(let q=0;q<quads.length;q+=4)for(let e=0;e<4;e++){
+      const a=quads[q+e], b=quads[q+(e+1&3)], a3=a*3, b3=b*3;
+      acc[a3]+=P[b3];acc[a3+1]+=P[b3+1];acc[a3+2]+=P[b3+2];deg[a]++;
+      acc[b3]+=P[a3];acc[b3+1]+=P[a3+1];acc[b3+2]+=P[a3+2];deg[b]++;
+    }
+    for(let i=0;i<vc;i++)if(deg[i]){const i3=i*3, d=1/deg[i];for(let a=0;a<3;a++)P[i3+a]+=(acc[i3+a]*d-P[i3+a])*lam}
+  }
+  const nor=new Float32Array(vc*3), si=[], sw=[], tone=new Float32Array(vc*3);
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i]*3, b=index[i+1]*3, c=index[i+2]*3;
+    const ux=P[b]-P[a], uy=P[b+1]-P[a+1], uz=P[b+2]-P[a+2], vx=P[c]-P[a], vy=P[c+1]-P[a+1], vz=P[c+2]-P[a+2];
+    const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+    for(const k of [a,b,c]){nor[k]+=nx;nor[k+1]+=ny;nor[k+2]+=nz}
+  }
+  const ss=(a,b,y)=>{const t=Math.max(0,Math.min(1,(y-a)/(b-a)));return t*t*(3-2*t)};
+  for(let i=0;i<vc;i++){
+    const i3=i*3, x=P[i3], y=P[i3+1], z=P[i3+2];
+    const nl=Math.hypot(nor[i3],nor[i3+1],nor[i3+2])||1;nor[i3]/=nl;nor[i3+1]/=nl;nor[i3+2]/=nl;
+    // 凹み(脇・股・首・筋肉の溝)のキャビティAOを頂点カラーに焼き込む
+    const h=.035, lap=(sdf(x+h,y,z)+sdf(x-h,y,z)+sdf(x,y+h,z)+sdf(x,y-h,z)+sdf(x,y,z+h)+sdf(x,y,z-h))/6-sdf(x,y,z);
+    const ao=Math.max(.68,Math.min(1,1+lap*14));
+    tone[i3]=ao;tone[i3+1]=ao;tone[i3+2]=ao;
+    sdf(x,y,z);
+    const near=Math.min(...dists), w=new Array(18).fill(0);
+    prims.forEach((c,q)=>w[c.bone]=Math.max(w[c.bone],Math.exp(-(dists[q]-near)/(y>.5&&Math.abs(x)<.55||y>-.3&&y<.15?.065:.035))));
+    const sum_=w.reduce((a,v)=>a+v,0);w.forEach((v,b)=>w[b]=v/sum_);
+    [1,3,5,7].forEach((b,q)=>{const m=Math.min(w[0],w[b]);w[0]-=m;w[b]-=m;w[9+q]=2*m});
+    const k1=ss(0,.35,y), k2=ss(.35,.68,y), k3=ss(1.07,1.23,y), t0=w[0];
+    w[0]=t0*(1-k1);w[13]+=t0*k1*(1-k2);w[14]+=t0*k2*(1-k3);w[15]+=t0*k3;
+    const top=w.map((v,b)=>[v,b]).sort((a,b)=>b[0]-a[0]).slice(0,4), tot=top.reduce((a,t)=>a+t[0],0);
+    for(const [v,b] of top){si.push(b);sw.push(v/tot)}
+  }
   const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos_,3));
-  geo.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+  geo.setAttribute('position',new THREE.BufferAttribute(P,3));
+  geo.setAttribute('aRest',new THREE.BufferAttribute(P,3));
+  geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));
   geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(si,4));
   geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(sw,4));
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(tone,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(tone,3));
   geo.setIndex(index);
-  const skin=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.05,emissive:0x0a0a0a,envMapIntensity:.8,skinning:true}));
+  // 高品質スーツマテリアル: レスト座標ベースでパネル・パイピング・エンブレム・ウェブ線・ハニカム織り目を生成
+  const suitMat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:1,metalness:1,clearcoat:1,clearcoatRoughness:.28,envMapIntensity:1.05,skinning:true});
+  suitMat.extensions={derivatives:true};
+  suitMat.customProgramCacheKey=()=>'hero-suit-v1';
+  suitMat.onBeforeCompile=sh=>{
+    sh.vertexShader=sh.vertexShader
+      .replace('#include <common>','#include <common>\nattribute vec3 aRest;\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvRest=aRest;');
+    sh.fragmentShader=sh.fragmentShader
+      .replace('#include <common>','#include <common>\nvarying vec3 vRest;\nfloat sR,sM,sH,sC,sSh;\nvec3 sCol;\nvec3 sBump(vec3 vp,vec3 n,float h){vec2 d=vec2(dFdx(h),dFdy(h));vec3 sx=dFdx(vp),sy=dFdy(vp),r1=cross(sy,n),r2=cross(n,sx);float det=dot(sx,r1);return abs(det)>1e-10?normalize(abs(det)*n-sign(det)*(d.x*r1+d.y*r2)):n;}\nfloat hexG(vec2 p){vec2 r=vec2(1.,1.73205),h=r*.5,a=mod(p,r)-h,b=mod(p-h,r)-h,g=dot(a,a)<dot(b,b)?a:b;return .5-max(dot(g,normalize(vec2(1.,1.73205))),abs(g.x));}\nfloat segD(vec2 p,vec2 a,vec2 b){vec2 pa=p-a,ba=b-a;return length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.));}')
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+`
+        vec3 rp=vRest;float ax=abs(rp.x), u=ax-.36, v=.84-rp.y;
+        float along=u*.6816+v*.7317, perp=u*.7317-v*.6816;
+        float lu=ax-.17, lv=-.05-rp.y, lAlong=lu*.0799+lv*.9968;
+        float fd=1.-smoothstep(5.,22.,length(vViewPosition));
+        float dMask=1.11+.04*cos(ax*14.)-rp.y;
+        float dTorso=max(ax-.155, .05+ax*1.45-rp.y);
+        if(rp.y>.76)dTorso=ax-.155;
+        float inArm=(ax>.32&&rp.y>-.3)?1.:0.;
+        float dArm=inArm>.5&&along>-.04?max(along-.46,-perp-.015):1.;
+        float dGlove=inArm>.5?.56-.05*perp-along:1.;
+        float dBoot=.82-.12*abs(rp.z)-lAlong;
+        float dBelt=abs(rp.y-.03+ax*.22)-.022;
+        float dRed=min(min(dMask,min(dTorso,dArm)),min(dGlove,min(dBoot,dBelt)));
+        float isRed=1.-smoothstep(-.004,.004,dRed);
+        float pipe=1.-smoothstep(.004,.009,abs(dRed));
+        float sole=1.-smoothstep(-1.425,-1.418,rp.y);
+        float emb=0.;
+        if(ax<.18&&rp.y>.42&&rp.y<.84){
+          vec2 ep=vec2(ax,rp.y-.63);
+          float bd=min(segD(ep,vec2(0.,-.04),vec2(0.,.05))-.018,length(ep*vec2(1.4,1.))-.022);
+          float l1=segD(ep,vec2(.01,.02),vec2(.07,.09))-.006, l2=segD(ep,vec2(.07,.09),vec2(.11,.17))-.005;
+          float l3=segD(ep,vec2(.015,.005),vec2(.09,.03))-.006, l4=segD(ep,vec2(.09,.03),vec2(.14,.11))-.005;
+          float l5=segD(ep,vec2(.015,-.01),vec2(.08,-.05))-.006, l6=segD(ep,vec2(.08,-.05),vec2(.12,-.15))-.005;
+          float l7=segD(ep,vec2(.01,-.025),vec2(.05,-.09))-.006, l8=segD(ep,vec2(.05,-.09),vec2(.07,-.18))-.005;
+          float ed=min(bd,min(min(l1,l2),min(min(l3,l4),min(min(l5,l6),min(l7,l8)))));
+          emb=1.-smoothstep(-.002,.003,ed);
+        }
+        vec2 uvT=abs(rp.x)>.28?vec2(along,perp):vec2(rp.x+rp.z*.35,rp.y);
+        float hx=hexG(uvT*95.), hexLine=smoothstep(.02,.09,hx);
+        float wv=.5+.5*sin((uvT.x+uvT.y)*220.)*sin((uvT.x-uvT.y)*220.);
+        float webL=0.;
+        if(isRed>.1){
+          vec2 wp=rp.y>1.08?vec2(rp.x,rp.y-1.29):vec2(rp.x,rp.y-.65);
+          float r=length(wp), an=r>1e-4?atan(wp.y,wp.x):0.;
+          float rad=abs(fract(an*2.546)-.5)*2.*r, ring=abs(fract(r*16.)-.5)*2./16.;
+          webL=(1.-smoothstep(.002,.005,min(rad,ring)))*smoothstep(.01,.03,r)*isRed*(1.-pipe)*(1.-emb);
+        }
+        vec3 cRed=vec3(.68,.016,.022)*(.9+.12*hexLine)*(1.-.45*webL);
+        vec3 cBlue=vec3(.015,.072,.31)*(.88+.18*wv);
+        vec3 cPipe=vec3(.012,.014,.020);
+        vec3 cEmb=vec3(.018,.022,.032);
+        sCol=mix(cBlue,cRed,isRed);sCol=mix(sCol,cPipe,max(pipe,sole));sCol=mix(sCol,cEmb,emb);
+        diffuseColor.rgb*=sCol;
+        sR=mix(.58,.42,isRed);sR=mix(sR,.32,pipe);sR=mix(sR,.24,emb);sR=mix(sR,.82,sole);
+        sR+=mix(.06,-.04,hexLine)*isRed*fd;
+        sM=mix(.04,.08,isRed);sM=mix(sM,.35,pipe);sM=mix(sM,.45,emb);sM=mix(sM,.02,sole);
+        sC=mix(.15,.35,isRed);sC=mix(sC,.65,max(pipe,emb));sC=mix(sC,0.,sole);
+        sSh=mix(.85,1.,isRed)*(1.-max(pipe,sole))*(1.-emb);
+        sH=(mix(wv*.0004,hexLine*.0007,isRed)+pipe*.0018+emb*.0022-webL*.0012)*fd;
+      `)
+      .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(sR,.05,1.);')
+      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=sM;')
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=sBump(-vViewPosition,normal,sH);')
+      .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=sCol*sSh*pow(max(1e-4,1.-clamp(dot(normalize(normal),normalize(vViewPosition)),0.,1.)),3.2)*.22;')
+      .replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef CLEARCOAT\nmaterial.clearcoat=sC;\n#endif');
+  };
+  const skin=new THREE.SkinnedMesh(geo,suitMat);
   skin.frustumCulled=false;skin.castShadow=true;skin.receiveShadow=true;body.add(skin);
   const eyes=[];
-  // 覆面の目:顔の表面をSDFで探して、黒いふちと白い目を貼る(外側が少し上がったつり目)
+  // 立体的なマスクの目: 顔の曲面に沿うベゼルフレーム + ハニカムアイレンズ
   {
-    const edgeM=new THREE.MeshBasicMaterial({color:0x14161b}), whiteM=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false});
-    const disc=new THREE.CircleGeometry(1,24);
+    const bezelM=new THREE.MeshStandardMaterial({color:lc(0x14171e),roughness:.32,metalness:.45,envMapIntensity:1});
+    const lensM=new THREE.MeshPhysicalMaterial({color:lc(0xf2f7ff),emissive:lc(0x1c2430),roughness:.12,metalness:.1,clearcoat:1,clearcoatRoughness:.05,envMapIntensity:1.4});
+    lensM.customProgramCacheKey=()=>'hero-eye-v1';
+    lensM.onBeforeCompile=sh=>{
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vEu;').replace('#include <begin_vertex>','#include <begin_vertex>\nvEu=uv;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vEu;\nfloat eHex(vec2 p){vec2 r=vec2(1.,1.73205),h=r*.5,a=mod(p,r)-h,b=mod(p-h,r)-h,g=dot(a,a)<dot(b,b)?a:b;return .5-max(dot(g,normalize(vec2(1.,1.73205))),abs(g.x));}')
+        .replace('#include <color_fragment>','#include <color_fragment>\nfloat hx=smoothstep(.03,.12,eHex(vEu*18.));diffuseColor.rgb*=mix(.72,1.05,hx);');
+    };
+    const surf=(x,y)=>{
+      let z=-.35;while(z<0&&sdf(x,y,z)>0)z+=.0015;
+      const h=.008, nv=new V(sdf(x+h,y,z)-sdf(x-h,y,z),sdf(x,y+h,z)-sdf(x,y-h,z),sdf(x,y,z+h)-sdf(x,y,z-h)).normalize();
+      return [new V(x,y,z),nv];
+    };
+    const N=28, eyePt=(s,t,sc)=>{
+      const a=t*Math.PI*2, ca=Math.cos(a), sa=Math.sin(a);
+      const lx=ca*.048*sc, ly=(sa*.026+Math.max(0,ca*s)*.011)*sc;
+      const ang=-s*.36, cs=Math.cos(ang), sn=Math.sin(ang);
+      return [s*.062+lx*cs-ly*sn, 1.308+lx*sn+ly*cs];
+    };
     for(const s of [-1,1]){
-      const ex=s*.068, ey=1.372;
-      let z=-.4;while(z<0&&sdf(ex,ey,z)>0)z+=.002;
-      const h=.01, nv=new V(sdf(ex+h,ey,z)-sdf(ex-h,ey,z),sdf(ex,ey+h,z)-sdf(ex,ey-h,z),sdf(ex,ey,z+h)-sdf(ex,ey,z-h)).normalize();
-      const p0=new V(ex,ey,z);
-      for(const [mat,ra,rb,off] of [[edgeM,.072,.049,.003],[whiteM,.055,.031,.006]]){
-        const m=new THREE.Mesh(disc,mat);
-        m.position.copy(p0).addScaledVector(nv,off);m.scale.set(ra,rb,1);
-        m.lookAt(m.position.clone().add(nv));m.rotateZ(-s*.38);
-        body.add(m);eyes.push(m);
+      // レンズ(中心+中間リング+外周リングの曲面メッシュで皮膚の突き抜けを防止)
+      const lp=[], lu=[], li=[], [cp,cn]=surf(s*.062,1.308);
+      cp.addScaledVector(cn,.011);lp.push(cp.x,cp.y,cp.z);lu.push(0,0);
+      for(const [sc,off] of [[.45,.010],[.84,.008]])for(let i=0;i<N;i++){
+        const [px,py]=eyePt(s,i/N,sc), [p,nv]=surf(px,py);
+        p.addScaledVector(nv,off);lp.push(p.x,p.y,p.z);lu.push(Math.cos(i/N*6.283)*sc,Math.sin(i/N*6.283)*sc);
       }
+      for(let i=0;i<N;i++){
+        const j=(i+1)%N;
+        li.push(0,1+j,1+i, 1+i,1+j,1+N+j, 1+i,1+N+j,1+N+i);
+      }
+      const lg=new THREE.BufferGeometry();
+      lg.setAttribute('position',new THREE.Float32BufferAttribute(lp,3));lg.setAttribute('uv',new THREE.Float32BufferAttribute(lu,2));
+      lg.setIndex(li);lg.computeVertexNormals();
+      const lm=new THREE.Mesh(lg,lensM);body.add(lm);eyes.push(lm);
+      // ベゼル(外枠の立体リング)
+      const bp=[], bi=[];
+      for(let i=0;i<N;i++){
+        const [ix,iy]=eyePt(s,i/N,.82), [ox,oy]=eyePt(s,i/N,1.12);
+        const [pi,ni]=surf(ix,iy), [po,no]=surf(ox,oy);
+        pi.addScaledVector(ni,.0125);po.addScaledVector(no,.003);
+        bp.push(pi.x,pi.y,pi.z,po.x,po.y,po.z);
+        const a=i*2, b=((i+1)%N)*2;bi.push(a,b,a+1,b,b+1,a+1);
+      }
+      const bg=new THREE.BufferGeometry();
+      bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setIndex(bi);bg.computeVertexNormals();
+      const bm=new THREE.Mesh(bg,bezelM);body.add(bm);eyes.push(bm);
     }
   }
   // 腕と脚を開いた姿勢で骨を結び付ける
@@ -1037,21 +1234,43 @@ const halfway=()=>helpers.forEach(([h,p])=>h.quaternion.identity().slerp(p.quate
   for(const b of bones)b.rotation.set(0,0,0);
   halfway();
   hero.updateMatrixWorld(true);for(const m of eyes)headB.attach(m);
-  // 指のある手
-  const glove=new THREE.MeshStandardMaterial({color:lc(0xd92b2f),roughness:.5,metalness:.05,emissive:0x0a0a0a});
+  // 精密な手(3節の指・グリップパッド・ナックルガード)とウェブシューター
+  const glove=new THREE.MeshStandardMaterial({color:lc(0xd6242a),roughness:.45,metalness:.06,envMapIntensity:.85});
+  const pad=new THREE.MeshStandardMaterial({color:lc(0x181b22),roughness:.55,metalness:.15,envMapIntensity:.8});
+  const metal=new THREE.MeshStandardMaterial({color:lc(0x3a404d),roughness:.28,metalness:.85,envMapIntensity:1.2});
+  const sphG=new THREE.SphereGeometry(1,10,8), boxG=new THREE.BoxGeometry(1,1,1);
   for(const [arm,s] of [[armL,-1],[armR,1]]){
-    const ball=(p,sx,sy,sz)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,10,8),glove);m.position.copy(p);m.position.y+=.55;m.scale.set(sx,sy,sz);arm.w.add(m)};
-    const seg=(a,b,r1,r2)=>{
-      const A=new V(...a), d=new V(...b).sub(A), m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,d.length(),8),glove);
-      m.position.copy(A).addScaledVector(d,.5);m.position.y+=.55;m.quaternion.setFromUnitVectors(new V(0,1,0),d.clone().normalize());arm.w.add(m);
-      ball(A.add(d),r2,r2,r2);
+    const addM=(g,mat,p,sx,sy,sz,rx=0,rz=0)=>{
+      const m=new THREE.Mesh(g,mat);m.position.set(...p);m.scale.set(sx,sy,sz);
+      if(rx)m.rotation.x=rx;if(rz)m.rotation.z=rz;
+      m.castShadow=m.receiveShadow=true;arm.w.add(m);return m;
     };
-    seg([0,-.5,0],[0,-.59,0],.037,.04);ball(new V(0,-.615,0),.033,.075,.062);
-    [-.042,-.014,.014,.042].forEach((z,i)=>{
-      const len=[.1,.12,.115,.085][i], mid=[-s*.008,-.665-len*.55,z*1.1];
-      seg([0,-.65,z],mid,.017,.015);seg(mid,[-s*.032,-.665-len,z*1.15],.015,.012);
+    const seg=(a,b,r1,r2,mat=glove)=>{
+      const A=new V(...a), d=new V(...b).sub(A), m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r1,d.length(),8),mat);
+      m.position.copy(A).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(new V(0,1,0),d.clone().normalize());
+      m.castShadow=m.receiveShadow=true;arm.w.add(m);
+      addM(sphG,mat,b,r2,r2,r2);
+    };
+    // 手首・手のひら・グリップパッド・ナックルガード
+    seg([0,.05,0],[0,-.03,0],.042,.044);
+    addM(sphG,glove,[0,-.065,0],.032,.072,.058);
+    addM(sphG,pad,[-s*.012,-.07,-.005],.024,.055,.046);
+    addM(boxG,pad,[s*.024,-.105,0],.016,.022,.095);
+    // 4本の指(3節で自然な握りカーブ)
+    [-.038,-.013,.013,.038].forEach((z,i)=>{
+      const L=[.095,.112,.106,.082][i], p0=[0,-.105,z], p1=[-s*.008,-.105-L*.42,z*1.06], p2=[-s*.024,-.105-L*.76,z*1.1], p3=[-s*.042,-.105-L,z*1.12];
+      seg(p0,p1,.015,.0135);seg(p1,p2,.0135,.0115);seg(p2,p3,.0115,.0095);
+      addM(sphG,pad,[-s*.016,-.105-L*.58,z*1.08],.011,.016,.011);
     });
-    seg([0,-.58,-.04],[-s*.018,-.65,-.085],.025,.019);seg([-s*.018,-.65,-.085],[-s*.03,-.705,-.095],.019,.013);
+    // 親指(母指球+2節)
+    addM(sphG,glove,[-s*.012,-.055,-.042],.024,.032,.024);
+    seg([0,-.04,-.04],[-s*.018,-.095,-.082],.022,.017);
+    seg([-s*.018,-.095,-.082],[-s*.032,-.145,-.092],.017,.012);
+    // ウェブシューター(手首バンド・カートリッジ・発射ノズル)
+    addM(new THREE.CylinderGeometry(.048,.046,.042,12),metal,[0,.035,0],1,1,1);
+    addM(boxG,metal,[-s*.042,.035,0],.018,.036,.052);
+    addM(boxG,glove,[-s*.048,.035,0],.01,.016,.022);
+    seg([-s*.038,.02,0],[-s*.032,-.045,0],.011,.008,metal);
   }
 }
 function makeWeb(){const m=new THREE.Mesh(new THREE.CylinderGeometry(.06,.06,1,4),new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false}));m.visible=false;scene.add(m);return m}
