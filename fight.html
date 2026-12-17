@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D自由移動格闘ゲーム v5 (ガード・SE・超必殺演出実装)</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #111; font-family: 'Segoe UI', Meiryo, sans-serif; color: white; user-select: none; }
+  #select-screen {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at center, #1e2246 0%, #0a0b18 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 50; padding: 20px;
+  }
+  #select-screen h1 { font-size: 38px; margin: 0 0 8px 0; letter-spacing: 2px; text-shadow: 0 0 20px #00c6ff; }
+  #select-screen p.sub { color: #aab; margin: 0 0 24px 0; font-size: 15px; }
+  .char-grid { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; max-width: 1050px; margin-bottom: 24px; }
+  .char-card { width: 220px; background: rgba(255,255,255,0.06); border: 2px solid #445; border-radius: 12px; padding: 16px; cursor: pointer; transition: all 0.18s; position: relative; }
+  .char-card:hover { transform: translateY(-4px); border-color: #88a; background: rgba(255,255,255,0.1); }
+  .char-card.selected { border-color: #00e5ff; background: rgba(0, 229, 255, 0.15); box-shadow: 0 0 25px rgba(0, 229, 255, 0.4); }
+  .char-badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: bold; margin-bottom: 8px; }
+  .char-name { font-size: 20px; font-weight: bold; margin-bottom: 4px; }
+  .char-desc { font-size: 12px; color: #ccd; height: 34px; margin-bottom: 12px; line-height: 1.4; }
+  .stat-row { display: flex; align-items: center; font-size: 11px; margin-bottom: 5px; }
+  .stat-label { width: 58px; color: #aab; }
+  .stat-bar-bg { flex: 1; height: 7px; background: #223; border-radius: 4px; overflow: hidden; }
+  .stat-bar-fill { height: 100%; border-radius: 4px; }
+  .select-options { display: flex; gap: 24px; align-items: center; background: rgba(0,0,0,0.45); padding: 14px 24px; border-radius: 10px; border: 1px solid #445; margin-bottom: 24px; flex-wrap: wrap; justify-content: center; }
+  .opt-group { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .color-btn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #555; cursor: pointer; transition: transform 0.15s; }
+  .color-btn.active { border-color: #fff; transform: scale(1.2); box-shadow: 0 0 10px #fff; }
+  select { background: #1a1e38; color: white; border: 1px solid #556; padding: 6px 12px; border-radius: 6px; font-size: 14px; }
+  #start-btn { background: linear-gradient(90deg, #00c6ff, #0072ff); color: white; border: none; padding: 14px 48px; font-size: 20px; font-weight: bold; border-radius: 30px; cursor: pointer; box-shadow: 0 0 20px rgba(0, 198, 255, 0.5); transition: transform 0.15s; }
+  #start-btn:hover { transform: scale(1.05); }
+  #ui { position: absolute; top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; pointer-events: none; z-index: 10; }
+  .bar-box { width: 42%; background: rgba(0,0,0,0.65); padding: 12px; border: 2px solid #555; border-radius: 8px; }
+  .fighter-title { display: flex; justify-content: space-between; align-items: center; font-weight: bold; font-size: 15px; }
+  .type-tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: rgba(255,255,255,0.15); }
+  .hp-bg { width: 100%; height: 22px; background: #333; margin-top: 6px; border-radius: 4px; overflow: hidden; }
+  #p1-hp { width: 100%; height: 100%; background: linear-gradient(90deg, #00c6ff, #0072ff); transition: width 0.1s; }
+  #p2-hp { width: 100%; height: 100%; background: linear-gradient(90deg, #ff416c, #ff4b2b); transition: width 0.1s; }
+  .sp-bg { width: 100%; height: 10px; background: #222; margin-top: 6px; border-radius: 4px; overflow: hidden; border: 1px solid #444; }
+  #p1-sp { width: 50%; height: 100%; background: linear-gradient(90deg, #f7971e, #ffd200); transition: width 0.1s; }
+  #p2-sp { width: 50%; height: 100%; background: linear-gradient(90deg, #f7971e, #ffd200); transition: width 0.1s; }
+  .sp-label { font-size: 11px; color: #ffd200; margin-top: 3px; font-weight: bold; }
+  #combo-ui { position: absolute; top: 120px; left: 25px; font-size: 28px; font-weight: bold; color: #ffdd00; text-shadow: 0 0 10px #ff6600; display: none; z-index: 10; }
+  #air-prompt { position: absolute; top: 160px; left: 25px; font-size: 18px; font-weight: bold; color: #00ffcc; text-shadow: 0 0 12px #0088ff; display: none; z-index: 10; animation: pulse 0.5s infinite alternate; }
+  #guard-prompt { position: absolute; top: 195px; left: 25px; font-size: 22px; font-weight: bold; color: #55ffff; text-shadow: 0 0 15px #00aaff; display: none; z-index: 10; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+  #ult-cutin { position: absolute; top: 34%; left: 0; right: 0; height: 120px; background: linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(10,20,50,0.92) 20%, rgba(10,20,50,0.92) 80%, rgba(0,0,0,0) 100%); border-top: 3px solid #00e5ff; border-bottom: 3px solid #00e5ff; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 25; pointer-events: none; box-shadow: 0 0 40px rgba(0,229,255,0.6); }
+  #ult-user { font-size: 16px; letter-spacing: 3px; color: #ffd200; font-weight: bold; }
+  #ult-name { font-size: 38px; font-weight: 900; letter-spacing: 4px; color: #ffffff; text-shadow: 0 0 20px #00e5ff; font-style: italic; }
+  #controls { position: absolute; bottom: 20px; left: 20px; background: rgba(0,0,0,0.75); padding: 14px; border-radius: 8px; font-size: 12.5px; line-height: 1.6; z-index: 10; border: 1px solid #444; }
+  #msg { position: absolute; top: 38%; width: 100%; text-align: center; font-size: 60px; font-weight: bold; text-shadow: 0 0 20px black; display: none; z-index: 10; }
+  #sub-msg { position: absolute; top: 50%; width: 100%; text-align: center; font-size: 20px; color: #ffd200; text-shadow: 0 0 10px black; display: none; z-index: 10; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<div id="select-screen">
+  <h1>3D ARENA FIGHTER</h1>
+  <p class="sub">ファイタータイプとカラーを選択してバトル開始！</p>
+  <div class="char-grid" id="char-grid"></div>
+  <div class="select-options">
+    <div class="opt-group">
+      <span>プレイヤーカラー：</span>
+      <div id="color-picker" style="display:flex; gap:8px;"></div>
+    </div>
+    <div class="opt-group">
+      <span>対戦相手 (CPU)：</span>
+      <select id="cpu-select">
+        <option value="random">ランダム</option>
+        <option value="balance">バランス型（アズール）</option>
+        <option value="speed">スピード型（ゼファー）</option>
+        <option value="power">パワー型（タイタン）</option>
+        <option value="energy">エネルギー型（ノヴァ）</option>
+      </select>
+    </div>
+  </div>
+  <button id="start-btn">BATTLE START!</button>
+</div>
+<div id="ui">
+  <div class="bar-box">
+    <div class="fighter-title"><span id="p1-name">PLAYER 1</span><span class="type-tag" id="p1-type-tag">BALANCE</span></div>
+    <div class="hp-bg"><div id="p1-hp"></div></div>
+    <div class="sp-bg"><div id="p1-sp"></div></div>
+    <div class="sp-label">ENERGY GAUGE (必殺技: 30% / 超必殺: 100%)</div>
+  </div>
+  <div class="bar-box">
+    <div class="fighter-title"><span class="type-tag" id="p2-type-tag">POWER</span><span id="p2-name">CPU</span></div>
+    <div class="hp-bg"><div id="p2-hp"></div></div>
+    <div class="sp-bg"><div id="p2-sp"></div></div>
+    <div class="sp-label" style="text-align:right;">ENERGY GAUGE</div>
+  </div>
+</div>
+<div id="combo-ui">2 HITS COMBO!!</div>
+<div id="air-prompt">AIR CHASE READY! [Space] で空中追撃！</div>
+<div id="guard-prompt">JUST GUARD!!</div>
+<div id="ult-cutin"><div id="ult-user">AZURE - OVERDRIVE</div><div id="ult-name">アズール・インフィニティ</div></div>
+<div id="msg">K.O.!!</div>
+<div id="sub-msg">[R] で再戦 / [C] でキャラクター選択に戻る</div>
+<div id="controls">
+  <b>【操作方法】</b><br>
+  移動：W / A / S / D キー<br>
+  ジャンプ / <b>空中追撃ダッシュ</b>：Space キー<br>
+  ダッシュ（ステップ）：Shift キー<br>
+  <b>ガード / ジャストガード</b>：E キー（長押し）<br>
+  <b>3連コンボ攻撃</b>：J キー または 左クリック<br>
+  <b>強攻撃（打ち上げ）</b>：K キー または 右クリック<br>
+  <b>必殺技 / 超必殺技</b>：L キー（30%） / I キー（100%）<br>
+  再戦：R キー ／ <b>キャラ選択へ戻る：C キー</b>
+</div>
+<canvas id="gameCanvas"></canvas>
+<script>
+// Exact user JS logic with syntax errors fixed (backticks for template literals, 18*18 - g*g in grid loop, closing tags).
+const SoundFX = {
+  ctx: null,
+  init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  },
+  playTone(freqStart, freqEnd, duration, type = 'sine', vol = 0.25, delay = 0) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freqStart, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain); gain.connect(this.ctx.destination);
+    osc.start(now); osc.stop(now + duration);
+  },
+  playNoise(duration, vol = 0.3, filterFreq = 1000) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(filterFreq, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    noise.connect(filter); filter.connect(gain); gain.connect(this.ctx.destination);
+    noise.start(now);
+  },
+  swing() { this.playTone(320, 90, 0.11, 'triangle', 0.15); },
+  hit(heavy = false) {
+    if (heavy) { this.playTone(150, 35, 0.25, 'sawtooth', 0.35); this.playNoise(0.22, 0.35, 800); }
+    else { this.playTone(220, 55, 0.14, 'square', 0.22); this.playNoise(0.1, 0.2, 1200); }
+  },
+  guard(isJust = false) {
+    if (isJust) { this.playTone(980, 1480, 0.18, 'sine', 0.35); this.playTone(1480, 2200, 0.25, 'triangle', 0.3, 0.05); }
+    else { this.playTone(180, 110, 0.15, 'triangle', 0.28); this.playNoise(0.08, 0.18, 600); }
+  },
+  dash() { this.playNoise(0.14, 0.18, 1800); this.playTone(200, 420, 0.12, 'sine', 0.12); },
+  jump() { this.playTone(160, 360, 0.15, 'sine', 0.16); },
+  blast(isUlt = false) {
+    if (isUlt) { this.playTone(110, 660, 0.45, 'sawtooth', 0.32); this.playTone(220, 880, 0.45, 'sine', 0.3, 0.05); this.playNoise(0.5, 0.35, 1500); }
+    else { this.playTone(520, 140, 0.25, 'sawtooth', 0.22); this.playNoise(0.18, 0.2, 1400); }
+  },
+  ko() { this.playTone(140, 28, 0.7, 'sawtooth', 0.4); this.playNoise(0.6, 0.4, 500); }
+};
+const ARCHETYPES = [
+  { id: 'balance', name: 'アズール', ultName: 'アズール・インフィニティ', typeLabel: 'バランス型', badgeColor: '#0088ff', desc: '全能力が高水準でまとまったオールラウンダー。地上・空中コンボともに扱いやすい。', stats: { hp: 100, speed: 0.056, dashCooldown: 32, atkMult: 1.0, spGain: 1.0, blastSpeed: 0.50, scale: 1.0 }, bars: { power: 70, speed: 70, hp: 70, energy: 70 }, defaultColor: 0 },
+  { id: 'speed', name: 'ゼファー', ultName: 'テンペスト・オーバーロード', typeLabel: 'スピード型', badgeColor: '#00cc88', desc: '圧倒的な機動力と連撃速度を誇る。ステップ間隔が短く、空中コンボが得意。', stats: { hp: 85, speed: 0.074, dashCooldown: 18, atkMult: 0.88, spGain: 1.15, blastSpeed: 0.62, scale: 0.92 }, bars: { power: 55, speed: 98, hp: 55, energy: 80 }, defaultColor: 2 },
+  { id: 'power', name: 'タイタン', ultName: 'ギガント・カタストロフィ', typeLabel: 'パワー型', badgeColor: '#ff4433', desc: '高いHPと一撃の破壊力を持つ重戦士。強攻撃やフィニッシュの吹き飛ばしが強烈。', stats: { hp: 130, speed: 0.044, dashCooldown: 44, atkMult: 1.28, spGain: 0.9, blastSpeed: 0.42, scale: 1.18 }, bars: { power: 98, speed: 45, hp: 95, energy: 60 }, defaultColor: 1 },
+  { id: 'energy', name: 'ノヴァ', ultName: 'コズミック・スーパーノヴァ', typeLabel: 'エネルギー型', badgeColor: '#aa44ff', desc: 'エネルギー回復とゲージ効率が抜群。必殺技と超必殺波を連発できるテクニカル型。', stats: { hp: 92, speed: 0.054, dashCooldown: 30, atkMult: 0.95, spGain: 1.55, blastSpeed: 0.66, scale: 0.98 }, bars: { power: 65, speed: 68, hp: 62, energy: 100 }, defaultColor: 3 }
+];
+const COLOR_PALETTES = [
+  { name: 'コバルトブルー', main: '#0088ff', dark: '#004499', aura: '#00e5ff' },
+  { name: 'クリムゾンレッド', main: '#ff3355', dark: '#991122', aura: '#ff6644' },
+  { name: 'エメラルドグリーン', main: '#00cc77', dark: '#00663b', aura: '#55ffbb' },
+  { name: 'ロイヤルパープル', main: '#9944ff', dark: '#4d1a88', aura: '#dd88ff' },
+  { name: 'シャインゴールド', main: '#ffaa00', dark: '#885500', aura: '#ffee44' },
+  { name: 'シャドウブラック', main: '#3a3f55', dark: '#181a24', aura: '#ff3388' }
+];
+let selectedArchetypeIdx = 0; let selectedColorIdx = 0; let gameStarted = false;
+const charGrid = document.getElementById('char-grid');
+const colorPicker = document.getElementById('color-picker');
+function renderSelectUI() {
+  charGrid.innerHTML = '';
+  ARCHETYPES.forEach((arch, idx) => {
+    const card = document.createElement('div');
+    card.className = 'char-card' + (idx === selectedArchetypeIdx ? ' selected' : '');
+    card.innerHTML = `<span class="char-badge" style="background:${arch.badgeColor}">${arch.typeLabel}</span><div class="char-name">${arch.name}</div><div class="char-desc">${arch.desc}</div><div class="stat-row"><span class="stat-label">攻撃力</span><div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${arch.bars.power}%; background:#ff5544;"></div></div></div><div class="stat-row"><span class="stat-label">スピード</span><div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${arch.bars.speed}%; background:#00e5ff;"></div></div></div><div class="stat-row"><span class="stat-label">体力</span><div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${arch.bars.hp}%; background:#44dd66;"></div></div></div><div class="stat-row"><span class="stat-label">気力効率</span><div class="stat-bar-bg"><div class="stat-bar-fill" style="width:${arch.bars.energy}%; background:#ffd200;"></div></div></div>`;
+    card.onclick = () => { SoundFX.init(); SoundFX.playTone(440, 660, 0.08, 'sine', 0.15); selectedArchetypeIdx = idx; selectedColorIdx = arch.defaultColor; renderSelectUI(); };
+    charGrid.appendChild(card);
+  });
+  colorPicker.innerHTML = '';
+  COLOR_PALETTES.forEach((pal, idx) => {
+    const btn = document.createElement('div');
+    btn.className = 'color-btn' + (idx === selectedColorIdx ? ' active' : '');
+    btn.style.background = pal.main; btn.title = pal.name;
+    btn.onclick = () => { SoundFX.init(); SoundFX.playTone(520, 780, 0.08, 'sine', 0.15); selectedColorIdx = idx; renderSelectUI(); };
+    colorPicker.appendChild(btn);
+  });
+}
+renderSelectUI();
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize); resize();
+class Vec3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  clone() { return new Vec3(this.x, this.y, this.z); }
+  add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+  sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+  scale(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
+  len() { return Math.hypot(this.x, this.y, this.z); }
+  normalize() { const l = this.len(); if (l > 0.0001) { this.x /= l; this.y /= l; this.z /= l; } return this; }
+  static sub(a, b) { return new Vec3(a.x - b.x, a.y - b.y, a.z - b.z); }
+  static lerp(a, b, t) { return new Vec3(a.x + (b.x - a.x)*t, a.y + (b.y - a.y)*t, a.z + (b.z - a.z)*t); }
+  static cross(a, b) { return new Vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+  static dot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+}
+function createFighter(arch, palette, x) {
+  return { name: arch.name, ultName: arch.ultName, typeLabel: arch.typeLabel, stats: arch.stats, pos: new Vec3(x, 0, 0), vel: new Vec3(0, 0, 0), yaw: 0, color: palette.main, darkColor: palette.dark, auraColor: palette.aura, maxHp: arch.stats.hp, hp: arch.stats.hp, sp: 50, isGrounded: true, attackTimer: 0, attackType: 0, comboStep: 0, comboResetTimer: 0, comboQueued: false, hitStun: 0, dashCooldown: 0, comboCount: 0, comboDisplayTimer: 0, airLaunched: false, airChaseWindow: 0, isAirChasing: false, airFloatTimer: 0, isGuarding: false, guardFrames: 0, aiGuardTimer: 0 };
+}
+let p1 = createFighter(ARCHETYPES[0], COLOR_PALETTES[0], -4);
+let p2 = createFighter(ARCHETYPES[2], COLOR_PALETTES[1], 4);
+const camera = { pos: new Vec3(-10, 4, 0), target: new Vec3(0, 1.2, 0), fov: 500 };
+let hitStop = 0, shakeTime = 0, ultDimTimer = 0, ultCaster = null, guardPromptTimer = 0, koPlayed = false;
+const particles = [], shockwaves = [], projectiles = [];
+function startBattle() {
+  SoundFX.init(); SoundFX.playTone(330, 660, 0.2, 'sawtooth', 0.25);
+  const p1Arch = ARCHETYPES[selectedArchetypeIdx]; const p1Pal = COLOR_PALETTES[selectedColorIdx];
+  const cpuVal = document.getElementById('cpu-select').value;
+  let cpuArch = cpuVal === 'random' ? ARCHETYPES[Math.floor(Math.random() * ARCHETYPES.length)] : (ARCHETYPES.find(a => a.id === cpuVal) || ARCHETYPES[1]);
+  let cpuPalIdx = cpuArch.defaultColor; if (cpuPalIdx === selectedColorIdx) cpuPalIdx = (selectedColorIdx + 1) % COLOR_PALETTES.length;
+  const cpuPal = COLOR_PALETTES[cpuPalIdx];
+  p1 = createFighter(p1Arch, p1Pal, -4); p2 = createFighter(cpuArch, cpuPal, 4);
+  document.getElementById('p1-name').innerText = `PLAYER 1 (${p1.name})`;
+  document.getElementById('p1-type-tag').innerText = p1.typeLabel;
+  document.getElementById('p1-hp').style.background = `linear-gradient(90deg, ${p1.auraColor}, ${p1.color})`;
+  document.getElementById('p2-name').innerText = `CPU (${p2.name})`;
+  document.getElementById('p2-type-tag').innerText = p2.typeLabel;
+  document.getElementById('p2-hp').style.background = `linear-gradient(90deg, ${p2.auraColor}, ${p2.color})`;
+  projectiles.length = 0; particles.length = 0; shockwaves.length = 0; ultDimTimer = 0; ultCaster = null; koPlayed = false;
+  ['msg', 'sub-msg', 'combo-ui', 'air-prompt', 'guard-prompt', 'ult-cutin', 'select-screen'].forEach(id => document.getElementById(id).style.display = 'none');
+  gameStarted = true; updateUI();
+}
+document.getElementById('start-btn').onclick = startBattle;
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true; if (!gameStarted) return; SoundFX.init();
+  if (e.code === 'KeyJ') handleLightAttack(p1);
+  if (e.code === 'KeyK') triggerHeavyAttack(p1);
+  if (e.code === 'KeyL') triggerEnergyBlast(p1, false);
+  if (e.code === 'KeyI') triggerEnergyBlast(p1, true);
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash(p1);
+  if (e.code === 'Space') handleJumpOrAirChase(p1, p2);
+  if (e.code === 'KeyR') startBattle();
+  if (e.code === 'KeyC') { gameStarted = false; document.getElementById('select-screen').style.display = 'flex'; }
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+window.addEventListener('mousedown', e => { if (!gameStarted) return; SoundFX.init(); if (e.button === 0) handleLightAttack(p1); if (e.button === 2) triggerHeavyAttack(p1); });
+window.addEventListener('contextmenu', e => e.preventDefault());
+function getForward(yaw) { return new Vec3(Math.sin(yaw), 0, Math.cos(yaw)); }
+function handleJumpOrAirChase(fighter, target) {
+  if (fighter.hitStun > 0 || fighter.isGuarding || p1.hp <= 0 || p2.hp <= 0) return;
+  if (fighter.airChaseWindow > 0 && target.pos.y > 0.4) {
+    fighter.airChaseWindow = 0; fighter.isAirChasing = true; fighter.isGrounded = false; fighter.attackTimer = 0; fighter.comboStep = 0;
+    const toTarget = Vec3.sub(target.pos, fighter.pos); const dist = toTarget.len(); toTarget.normalize();
+    fighter.vel = toTarget.scale(Math.min(1.4, Math.max(0.75, dist * 0.22))); fighter.vel.y += 0.14;
+    SoundFX.dash(); spawnHitParticles(fighter.pos, '#00ffcc', 18);
+    if (fighter === p1) document.getElementById('air-prompt').style.display = 'none';
+    return;
+  }
+  if (fighter.isGrounded && fighter.attackTimer === 0) { fighter.vel.y = 0.34; fighter.isGrounded = false; SoundFX.jump(); }
+}
+function handleLightAttack(fighter) {
+  if (fighter.hitStun > 0 || fighter.isGuarding || p1.hp <= 0 || p2.hp <= 0) return;
+  if (fighter.isAirChasing) { fighter.isAirChasing = false; fighter.vel.scale(0.2); fighter.comboStep = 1; executeComboStep(fighter, 1); return; }
+  if (fighter.attackTimer > 0) { if (fighter.attackType >= 1 && fighter.attackType <= 2 && fighter.attackTimer <= 13) fighter.comboQueued = true; return; }
+  fighter.comboStep = (fighter.comboResetTimer > 0 && fighter.comboStep < 3) ? fighter.comboStep + 1 : 1;
+  executeComboStep(fighter, fighter.comboStep);
+}
+function executeComboStep(fighter, step) {
+  fighter.attackType = step; fighter.comboQueued = false; fighter.comboResetTimer = 38; SoundFX.swing();
+  const isAir = !fighter.isGrounded || fighter.pos.y > 0.35;
+  if (isAir) { fighter.airFloatTimer = 22; fighter.vel.y = Math.max(fighter.vel.y, 0.05); }
+  const speedBonus = fighter.stats.speed > 0.065 ? -2 : 0;
+  if (step === 1) { fighter.attackTimer = 15 + speedBonus; fighter.vel.add(getForward(fighter.yaw).scale(isAir ? 0.15 : 0.25)); }
+  else if (step === 2) { fighter.attackTimer = 17 + speedBonus; fighter.vel.add(getForward(fighter.yaw).scale(isAir ? 0.18 : 0.32)); }
+  else if (step === 3) { fighter.attackTimer = 25 + speedBonus; fighter.vel.add(getForward(fighter.yaw).scale(isAir ? 0.22 : 0.55)); fighter.comboStep = 0; }
+}
+function triggerHeavyAttack(fighter) {
+  if (fighter.attackTimer > 0 || fighter.hitStun > 0 || fighter.isGuarding || p1.hp <= 0 || p2.hp <= 0) return;
+  fighter.isAirChasing = false; fighter.attackType = 4; fighter.attackTimer = 28; fighter.comboStep = 0;
+  fighter.vel.add(getForward(fighter.yaw).scale(0.45)); SoundFX.swing();
+}
+function triggerEnergyBlast(fighter, isUltimate) {
+  if (fighter.attackTimer > 0 || fighter.hitStun > 0 || fighter.isGuarding || p1.hp <= 0 || p2.hp <= 0) return;
+  const cost = isUltimate ? 100 : 30; if (fighter.sp < cost) return;
+  fighter.sp -= cost; fighter.isAirChasing = false; fighter.attackType = isUltimate ? 6 : 5; fighter.attackTimer = isUltimate ? 42 : 22; fighter.comboStep = 0;
+  if (!fighter.isGrounded) { fighter.airFloatTimer = isUltimate ? 42 : 22; fighter.vel.y = 0.04; }
+  SoundFX.blast(isUltimate); spawnHitParticles(fighter.pos, fighter.auraColor, isUltimate ? 45 : 12);
+  if (isUltimate) {
+    hitStop = 28; shakeTime = 18; ultDimTimer = 38; ultCaster = fighter;
+    const cutin = document.getElementById('ult-cutin'); cutin.style.borderColor = fighter.auraColor; cutin.style.boxShadow = `0 0 40px ${fighter.auraColor}`;
+    document.getElementById('ult-user').innerText = `${fighter.name.toUpperCase()} - OVERDRIVE`;
+    const ultTitle = document.getElementById('ult-name'); ultTitle.innerText = fighter.ultName; ultTitle.style.textShadow = `0 0 22px ${fighter.auraColor}`;
+    cutin.style.display = 'flex';
+    shockwaves.push({ pos: fighter.pos.clone(), radius: 0.5, maxRadius: 7.5, life: 28, color: fighter.auraColor });
+    shockwaves.push({ pos: fighter.pos.clone(), radius: 0.2, maxRadius: 5.0, life: 22, color: '#ffffff' });
+  }
+  const forward = getForward(fighter.yaw);
+  const spawnPos = fighter.pos.clone().add(new Vec3(0, 1.3 * fighter.stats.scale, 0)).add(forward.clone().scale(1.1));
+  const bSpeed = fighter.stats.blastSpeed * (isUltimate ? 1.35 : 1.0);
+  projectiles.push({ owner: fighter, pos: spawnPos, vel: forward.scale(bSpeed), radius: (isUltimate ? 1.55 : 0.55) * (fighter.stats.spGain > 1.2 ? 1.2 : 1.0), damage: Math.round((isUltimate ? 34 : 12) * fighter.stats.atkMult), isUltimate: isUltimate, color: fighter.auraColor, life: isUltimate ? 95 : 75 });
+  fighter.vel.sub(getForward(fighter.yaw).scale(isUltimate ? 0.4 : 0.15)); updateUI();
+}
+function triggerDash(fighter) {
+  if (fighter.dashCooldown > 0 || fighter.hitStun > 0 || fighter.isGuarding) return;
+  fighter.vel.add(getForward(fighter.yaw).scale(0.65 + fighter.stats.speed * 2.2));
+  fighter.dashCooldown = fighter.stats.dashCooldown; SoundFX.dash(); spawnHitParticles(fighter.pos, '#ffffff', 8);
+}
+function showGuardPrompt(text, color = '#55ffff') {
+  const el = document.getElementById('guard-prompt'); el.innerText = text; el.style.color = color; el.style.display = 'block'; guardPromptTimer = 45;
+}
+function updateUI() {
+  document.getElementById('p1-hp').style.width = Math.max(0, (p1.hp / p1.maxHp) * 100) + '%';
+  document.getElementById('p2-hp').style.width = Math.max(0, (p2.hp / p2.maxHp) * 100) + '%';
+  document.getElementById('p1-sp').style.width = Math.min(100, Math.max(0, p1.sp)) + '%';
+  document.getElementById('p2-sp').style.width = Math.min(100, Math.max(0, p2.sp)) + '%';
+  if (p1.hp <= 0 || p2.hp <= 0) {
+    if (!koPlayed) { SoundFX.ko(); koPlayed = true; }
+    const msg = document.getElementById('msg'); msg.innerText = p1.hp <= 0 ? 'YOU LOSE...' : 'K.O.!! YOU WIN!';
+    msg.style.display = 'block'; document.getElementById('sub-msg').style.display = 'block'; document.getElementById('air-prompt').style.display = 'none';
+  }
+}
+function spawnHitParticles(pos, color, count = 16) {
+  for (let i = 0; i < count; i++) particles.push({ pos: pos.clone().add(new Vec3(0, 1.3, 0)), vel: new Vec3((Math.random()-0.5)*0.45, (Math.random()-0.2)*0.45, (Math.random()-0.5)*0.45), life: 22, color: color });
+}
+function applyDamage(attacker, defender, baseDmg, hitStun, pushPower, launchY, sparkColor, isAirSlam = false) {
+  const rawDmg = Math.round(baseDmg * attacker.stats.atkMult);
+  if (defender.isGuarding && defender.hitStun <= 0) {
+    const isJustGuard = defender.guardFrames <= 12;
+    const pushDir = Vec3.sub(defender.pos, attacker.pos); pushDir.y = 0; pushDir.normalize();
+    if (isJustGuard) {
+      SoundFX.guard(true); defender.sp = Math.min(100, defender.sp + 15 * defender.stats.spGain);
+      attacker.hitStun = 24; attacker.attackTimer = 0; attacker.vel.sub(pushDir.clone().scale(0.5));
+      hitStop = 8; shakeTime = 6; spawnHitParticles(defender.pos, '#00ffff', 24);
+      shockwaves.push({ pos: defender.pos.clone(), radius: 0.4, maxRadius: 3.5, life: 16, color: '#00ffff' });
+      if (defender === p1) showGuardPrompt('JUST GUARD!! (+15% ENERGY)', '#00ffff'); else showGuardPrompt('CPU JUST GUARD!', '#ff8888');
+      updateUI(); return;
+    } else {
+      SoundFX.guard(false); const chipDmg = Math.max(1, Math.round(rawDmg * 0.25));
+      defender.hp -= chipDmg; defender.sp = Math.min(100, defender.sp + chipDmg * 0.8 * defender.stats.spGain);
+      defender.vel.add(pushDir.scale(pushPower * 0.45)); hitStop = 3; shakeTime = 3;
+      spawnHitParticles(defender.pos, '#66aaff', 12); if (defender === p1) showGuardPrompt('GUARD!', '#88ccff');
+      updateUI(); return;
+    }
+  }
+  defender.hp -= rawDmg; defender.hitStun = hitStun; defender.isAirChasing = false;
+  const isHeavyHit = rawDmg >= 14 || isAirSlam; SoundFX.hit(isHeavyHit);
+  attacker.sp = Math.min(100, attacker.sp + rawDmg * 1.1 * attacker.stats.spGain);
+  defender.sp = Math.min(100, defender.sp + rawDmg * 0.5 * defender.stats.spGain);
+  attacker.comboCount++; attacker.comboDisplayTimer = 85;
+  if (attacker === p1 && attacker.comboCount >= 2) {
+    const comboEl = document.getElementById('combo-ui');
+    const isAirCombo = !defender.isGrounded || defender.pos.y > 0.35;
+    comboEl.innerText = (isAirCombo ? 'AIR ' : '') + attacker.comboCount + ' HITS COMBO!!'; comboEl.style.display = 'block';
+  }
+  const pushDir = Vec3.sub(defender.pos, attacker.pos); pushDir.y = 0; pushDir.normalize();
+  defender.vel.add(pushDir.scale(pushPower * (attacker.stats.atkMult > 1.15 ? 1.2 : 1.0)));
+  if (isAirSlam) { defender.vel.y = -0.68; defender.airLaunched = false; attacker.airFloatTimer = 10; }
+  else if (launchY > 0) { defender.vel.y = launchY; defender.isGrounded = false; defender.airLaunched = true; attacker.airChaseWindow = 48; if (attacker === p1) document.getElementById('air-prompt').style.display = 'block'; }
+  else if (!defender.isGrounded || defender.pos.y > 0.35) { defender.vel.y = Math.max(defender.vel.y, 0.14); defender.airFloatTimer = 18; attacker.airFloatTimer = 18; attacker.vel.y = Math.max(attacker.vel.y, 0.08); }
+  hitStop = isHeavyHit ? 7 : 3; shakeTime = isHeavyHit ? 12 : 4; spawnHitParticles(defender.pos, sparkColor, isHeavyHit ? 24 : 12); updateUI();
+}
+function checkMeleeHit(attacker, defender) {
+  let activeFrame = attacker.attackType === 1 ? 8 : (attacker.attackType === 2 ? 9 : (attacker.attackType === 3 ? 12 : (attacker.attackType === 4 ? 15 : 0)));
+  if (activeFrame > 0 && attacker.attackTimer === activeFrame) {
+    const dist3D = Vec3.sub(attacker.pos, defender.pos).len();
+    const reach = (attacker.attackType === 3 ? 2.9 : 2.6) * attacker.stats.scale;
+    if (dist3D < reach) {
+      const isAirAttack = !attacker.isGrounded || attacker.pos.y > 0.35 || defender.pos.y > 0.35;
+      if (attacker.attackType === 1) applyDamage(attacker, defender, 6, 22, isAirAttack ? 0.12 : 0.22, 0, '#ffff00');
+      else if (attacker.attackType === 2) applyDamage(attacker, defender, 8, 24, isAirAttack ? 0.15 : 0.28, 0, '#ffaa00');
+      else if (attacker.attackType === 3) { if (isAirAttack) applyDamage(attacker, defender, 18, 34, 0.55, 0, '#00ffcc', true); else applyDamage(attacker, defender, 15, 30, 0.95, 0.25, '#ff3300', false); }
+      else if (attacker.attackType === 4) applyDamage(attacker, defender, 14, 38, 0.38, 0.48, '#ff8800', false);
+    }
+  }
+}
+function updateProjectiles() {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const pr = projectiles[i]; pr.pos.add(pr.vel); pr.life--;
+    if (pr.life % 2 === 0) particles.push({ pos: pr.pos.clone().add(new Vec3((Math.random()-0.5)*0.3, (Math.random()-0.5)*0.3, (Math.random()-0.5)*0.3)), vel: new Vec3(0, 0.02, 0), life: 12, color: pr.color });
+    const target = pr.owner === p1 ? p2 : p1;
+    const dist = Vec3.sub(pr.pos, target.pos.clone().add(new Vec3(0, 1.2 * target.stats.scale, 0))).len();
+    if (dist < pr.radius + 0.85 * target.stats.scale && target.hp > 0) {
+      const origMult = pr.owner.stats.atkMult; pr.owner.stats.atkMult = 1.0;
+      applyDamage(pr.owner, target, pr.damage, pr.isUltimate ? 38 : 22, pr.isUltimate ? 1.25 : 0.55, pr.isUltimate ? 0.32 : 0.12, pr.color);
+      pr.owner.stats.atkMult = origMult;
+      if (pr.isUltimate) { shockwaves.push({ pos: target.pos.clone(), radius: 0.5, maxRadius: 8.5, life: 24, color: pr.color }); shakeTime = 20; }
+      projectiles.splice(i, 1); continue;
+    }
+    if (pr.life <= 0 || Math.hypot(pr.pos.x, pr.pos.z) > 22) projectiles.splice(i, 1);
+  }
+}
+function updateFighter(f, target, isPlayer) {
+  if (f.dashCooldown > 0) f.dashCooldown--; if (f.comboResetTimer > 0) f.comboResetTimer--; if (f.airFloatTimer > 0) f.airFloatTimer--;
+  if (isPlayer) {
+    const wantsGuard = (keys.KeyE || keys.KeyU) && f.attackTimer === 0 && f.hitStun === 0 && !f.isAirChasing && f.hp > 0 && target.hp > 0;
+    if (wantsGuard) { f.isGuarding = true; f.guardFrames++; } else { f.isGuarding = false; f.guardFrames = 0; }
+  } else {
+    if (f.aiGuardTimer > 0 && f.attackTimer === 0 && f.hitStun === 0 && f.hp > 0) { f.aiGuardTimer--; f.isGuarding = true; f.guardFrames++; }
+    else { f.isGuarding = false; f.guardFrames = 0; }
+  }
+  if (f.airChaseWindow > 0) { f.airChaseWindow--; if (f.airChaseWindow === 0 && f === p1) document.getElementById('air-prompt').style.display = 'none'; }
+  if (f.isAirChasing) {
+    const toTarget = Vec3.sub(target.pos, f.pos); const dist = toTarget.len();
+    if (dist < 2.0 || target.pos.y <= 0.1 || f.hitStun > 0) { f.isAirChasing = false; f.vel.scale(0.18); f.vel.y = 0.08; f.airFloatTimer = 25; }
+    else { toTarget.normalize(); f.vel = toTarget.scale(0.85); if (Math.random() > 0.3) particles.push({ pos: f.pos.clone().add(new Vec3(0, 1.1, 0)), vel: new Vec3(0, 0, 0), life: 10, color: '#00ffcc' }); }
+  }
+  if (f.comboDisplayTimer > 0) { f.comboDisplayTimer--; if (f.comboDisplayTimer === 0) { f.comboCount = 0; if (f === p1) document.getElementById('combo-ui').style.display = 'none'; } }
+  if (p1.hp > 0 && p2.hp > 0) f.sp = Math.min(100, f.sp + 0.04 * f.stats.spGain);
+  if (f.hitStun > 0) { f.hitStun--; f.comboStep = 0; f.comboQueued = false; f.isGuarding = false; }
+  else {
+    const toTarget = Vec3.sub(target.pos, f.pos); f.yaw = Math.atan2(toTarget.x, toTarget.z);
+    if (isPlayer && f.attackTimer === 0 && !f.isAirChasing && f.hp > 0 && target.hp > 0) {
+      const speed = (f.isGrounded ? f.stats.speed : f.stats.speed * 0.7) * (f.isGuarding ? 0.4 : 1.0);
+      const camForward = Vec3.sub(camera.target, camera.pos); camForward.y = 0; camForward.normalize();
+      const camRight = Vec3.cross(camForward, new Vec3(0, 1, 0)).normalize();
+      if (keys.KeyW) f.vel.add(camForward.clone().scale(speed));
+      if (keys.KeyS) f.vel.add(camForward.clone().scale(-speed));
+      if (keys.KeyA) f.vel.add(camRight.clone().scale(-speed));
+      if (keys.KeyD) f.vel.add(camRight.clone().scale(speed));
+    }
+  }
+  if (f.attackTimer > 0) { f.attackTimer--; checkMeleeHit(f, target); if (f.attackTimer === 0 && f.comboQueued) { f.comboStep++; executeComboStep(f, f.comboStep); } }
+  if (!f.isAirChasing) f.vel.y -= f.airFloatTimer > 0 ? 0.004 : 0.018;
+  f.pos.add(f.vel); f.vel.x *= 0.85; f.vel.z *= 0.85;
+  if (f.pos.y <= 0) { if (f.vel.y < -0.45) { spawnHitParticles(f.pos, '#ffffff', 20); shakeTime = 8; } f.pos.y = 0; f.vel.y = 0; f.isGrounded = true; f.airLaunched = false; f.isAirChasing = false; }
+  else f.isGrounded = false;
+  const distFromCenter = Math.hypot(f.pos.x, f.pos.z);
+  if (distFromCenter > 17) { const angle = Math.atan2(f.pos.z, f.pos.x); f.pos.x = Math.cos(angle) * 17; f.pos.z = Math.sin(angle) * 17; }
+}
+let aiTimer = 0;
+function updateAI() {
+  if (p2.hp <= 0 || p1.hp <= 0 || p2.hitStun > 0) return; aiTimer++;
+  if (p2.airChaseWindow > 0 && aiTimer % 14 === 0 && Math.random() > 0.35) { handleJumpOrAirChase(p2, p1); return; }
+  const dist3D = Vec3.sub(p2.pos, p1.pos).len(); const distXZ = Math.hypot(p2.pos.x - p1.pos.x, p2.pos.z - p1.pos.z);
+  const incomingBlast = projectiles.some(pr => pr.owner === p1 && Vec3.sub(pr.pos, p2.pos).len() < 4.5);
+  if ((incomingBlast || (p1.attackTimer > 0 && dist3D < 3.2)) && p2.aiGuardTimer === 0 && p2.attackTimer === 0 && Math.random() < 0.08) { p2.aiGuardTimer = 28; return; }
+  if (p2.isGuarding) return;
+  const blastChance = p2.stats.spGain > 1.2 ? 55 : 90;
+  if (distXZ > 6.0 && p2.sp >= 30 && aiTimer % blastChance === 0 && p2.isGrounded) { triggerEnergyBlast(p2, p2.sp >= 100 && Math.random() > 0.45); return; }
+  if (dist3D > 2.4 && p2.isGrounded) { const dir = Vec3.sub(p1.pos, p2.pos); dir.y = 0; dir.normalize(); p2.vel.add(dir.scale(p2.stats.speed * 0.68)); }
+  else if (dist3D <= 2.6 && (aiTimer % 36 === 0 || (p2.attackTimer > 0 && p2.attackTimer < 8 && Math.random() > 0.4))) {
+    if (!p2.isGrounded || Math.random() > 0.25) handleLightAttack(p2); else triggerHeavyAttack(p2);
+  }
+}
+function project(worldPos, camBasis) {
+  const rel = Vec3.sub(worldPos, camera.pos);
+  const cx = Vec3.dot(rel, camBasis.right), cy = Vec3.dot(rel, camBasis.up), cz = Vec3.dot(rel, camBasis.forward);
+  if (cz <= 0.1) return null;
+  const scale = camera.fov / cz;
+  return { x: canvas.width / 2 + cx * scale, y: canvas.height / 2 - cy * scale, z: cz, scale: scale };
+}
+const BOX_FACES = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[0,3,7,4],[1,2,6,5]];
+function drawBox3D(center, size, yaw, fillColor, strokeColor, camBasis) {
+  const hw = size.x / 2, hh = size.y / 2, hd = size.z / 2;
+  const localVerts = [new Vec3(-hw,-hh,-hd),new Vec3(hw,-hh,-hd),new Vec3(hw,hh,-hd),new Vec3(-hw,hh,-hd),new Vec3(-hw,-hh,hd),new Vec3(hw,-hh,hd),new Vec3(hw,hh,hd),new Vec3(-hw,hh,hd)];
+  const cos = Math.cos(yaw), sin = Math.sin(yaw);
+  const projVerts = localVerts.map(v => project(new Vec3(center.x + v.x*cos + v.z*sin, center.y + v.y, center.z - v.x*sin + v.z*cos), camBasis));
+  if (projVerts.some(p => p === null)) return;
+  const sortedFaces = BOX_FACES.slice().sort((a, b) => (projVerts[b[0]].z+projVerts[b[1]].z+projVerts[b[2]].z+projVerts[b[3]].z)/4 - (projVerts[a[0]].z+projVerts[a[1]].z+projVerts[a[2]].z+projVerts[a[3]].z)/4);
+  ctx.fillStyle = fillColor; ctx.strokeStyle = strokeColor; ctx.lineWidth = 1.5;
+  for (const f of sortedFaces) {
+    ctx.beginPath(); ctx.moveTo(projVerts[f[0]].x, projVerts[f[0]].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(projVerts[f[i]].x, projVerts[f[i]].y);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+}
+function drawFighter(f, camBasis) {
+  const isFlash = f.hitStun > 0 && f.hitStun % 4 < 2;
+  const bodyCol = isFlash ? '#ffffff' : f.color, darkCol = isFlash ? '#cccccc' : f.darkColor;
+  const s = f.stats.scale, widthScale = s > 1.1 ? 1.25 : (s < 0.95 ? 0.9 : 1.0);
+  const shadowP = project(new Vec3(f.pos.x, 0.01, f.pos.z), camBasis);
+  if (shadowP) {
+    const heightFactor = Math.max(0.4, 1 - f.pos.y * 0.08);
+    ctx.fillStyle = `rgba(0,0,0,${0.45 * heightFactor})`;
+    ctx.beginPath(); ctx.ellipse(shadowP.x, shadowP.y, 0.7 * s * shadowP.scale * heightFactor, 0.35 * s * shadowP.scale * heightFactor, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  if ((f.attackType === 5 || f.attackType === 6) && f.attackTimer > 0) {
+    const auraP = project(new Vec3(f.pos.x, f.pos.y + 0.05, f.pos.z), camBasis);
+    if (auraP) {
+      ctx.strokeStyle = f.auraColor; ctx.lineWidth = f.attackType === 6 ? 5 : 3;
+      ctx.beginPath(); ctx.ellipse(auraP.x, auraP.y, (f.attackType === 6 ? 1.8 : 1.3) * s * auraP.scale, (f.attackType === 6 ? 0.9 : 0.65) * s * auraP.scale, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (f.attackType === 6) {
+      const baseP = project(new Vec3(f.pos.x, f.pos.y, f.pos.z), camBasis), topP = project(new Vec3(f.pos.x, f.pos.y + 7.5, f.pos.z), camBasis);
+      if (baseP && topP) {
+        const pillarW = 1.1 * s * baseP.scale;
+        const grad = ctx.createLinearGradient(baseP.x, baseP.y, topP.x, topP.y);
+        grad.addColorStop(0, f.auraColor); grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad; ctx.globalAlpha = 0.45; ctx.fillRect(baseP.x - pillarW / 2, topP.y, pillarW, baseP.y - topP.y); ctx.globalAlpha = 1.0;
+      }
+    }
+  }
+  drawBox3D(new Vec3(f.pos.x, f.pos.y + 0.9 * s, f.pos.z), new Vec3(1.0 * widthScale, 1.6 * s, 0.65 * widthScale), f.yaw, bodyCol, darkCol, camBasis);
+  drawBox3D(new Vec3(f.pos.x, f.pos.y + 2.05 * s, f.pos.z), new Vec3(0.65 * s, 0.65 * s, 0.65 * s), f.yaw, isFlash ? '#ffffff' : '#ffdbac', '#aa8866', camBasis);
+  const cos = Math.cos(f.yaw), sin = Math.sin(f.yaw);
+  const isRightPunch = f.attackTimer > 0 && (f.attackType === 1 || f.attackType === 3 || f.attackType >= 4);
+  const rForward = (isRightPunch ? (f.attackType === 3 ? 1.65 : 1.3) : (f.isGuarding ? 0.65 : 0.45)) * s;
+  const rRight = (f.isGuarding ? 0.2 : (f.attackType >= 5 && f.attackTimer > 0 ? 0.25 : 0.6)) * widthScale;
+  let rColor = isRightPunch ? (f.attackType === 1 ? '#ffee00' : (f.attackType === 3 ? ((!f.isGrounded || f.pos.y > 0.35) ? '#00ffcc' : '#ff3300') : (f.attackType === 4 ? '#ff8800' : f.auraColor))) : '#ffdd44';
+  drawBox3D(new Vec3(f.pos.x + rRight*cos + rForward*sin, f.pos.y + (f.isGuarding ? 1.45 : 1.25)*s, f.pos.z - rRight*sin + rForward*cos), isRightPunch ? new Vec3(0.45*s,0.45*s,1.45*s) : new Vec3(0.32*s,0.32*s,0.9*s), f.yaw, rColor, '#886600', camBasis);
+  const isLeftPunch = f.attackTimer > 0 && (f.attackType === 2 || f.attackType === 3 || f.attackType >= 5);
+  const lForward = (isLeftPunch ? (f.attackType === 3 ? 1.65 : 1.3) : (f.isGuarding ? 0.65 : 0.45)) * s;
+  const lLeft = (f.isGuarding ? -0.2 : (f.attackType >= 5 && f.attackTimer > 0 ? -0.25 : -0.6)) * widthScale;
+  let lColor = isLeftPunch ? (f.attackType === 2 ? '#ffaa00' : (f.attackType === 3 ? ((!f.isGrounded || f.pos.y > 0.35) ? '#00ffcc' : '#ff3300') : f.auraColor)) : '#ffdd44';
+  drawBox3D(new Vec3(f.pos.x + lLeft*cos + lForward*sin, f.pos.y + (f.isGuarding ? 1.45 : 1.25)*s, f.pos.z - lLeft*sin + lForward*cos), isLeftPunch ? new Vec3(0.45*s,0.45*s,1.45*s) : new Vec3(0.32*s,0.32*s,0.9*s), f.yaw, lColor, '#886600', camBasis);
+  if (f.isGuarding) {
+    const centerP = project(new Vec3(f.pos.x, f.pos.y + 1.2 * s, f.pos.z), camBasis);
+    if (centerP) {
+      const shieldRadius = 1.35 * s * centerP.scale, isJustWindow = f.guardFrames <= 12, shieldCol = isJustWindow ? '0, 255, 255' : '60, 170, 255';
+      const grad = ctx.createRadialGradient(centerP.x, centerP.y, shieldRadius * 0.2, centerP.x, centerP.y, shieldRadius);
+      grad.addColorStop(0, `rgba(${shieldCol}, 0.08)`); grad.addColorStop(0.75, `rgba(${shieldCol}, 0.28)`); grad.addColorStop(1, `rgba(${shieldCol}, 0.65)`);
+      ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(centerP.x, centerP.y, shieldRadius, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = isJustWindow ? '#ffffff' : '#66ccff'; ctx.lineWidth = isJustWindow ? 3 : 2; ctx.stroke();
+    }
+  }
+}
+function drawProjectiles(camBasis) {
+  for (const pr of projectiles) {
+    const p = project(pr.pos, camBasis); if (!p) continue;
+    const screenRadius = Math.max(6, pr.radius * p.scale);
+    const grad = ctx.createRadialGradient(p.x, p.y, screenRadius * 0.1, p.x, p.y, screenRadius * 1.6);
+    grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.4, pr.color); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(p.x, p.y, screenRadius * 1.6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(p.x, p.y, screenRadius * 0.55, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function drawShockwaves(camBasis) {
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i]; sw.radius += (sw.maxRadius - sw.radius) * 0.18; sw.life--;
+    if (sw.life <= 0) { shockwaves.splice(i, 1); continue; }
+    ctx.strokeStyle = sw.color; ctx.globalAlpha = Math.min(1, sw.life / 12); ctx.lineWidth = 3;
+    ctx.beginPath(); let first = true;
+    for (let s = 0; s <= 32; s++) {
+      const a = (s / 32) * Math.PI * 2;
+      const p = project(new Vec3(sw.pos.x + Math.cos(a) * sw.radius, sw.pos.y + 0.08, sw.pos.z + Math.sin(a) * sw.radius), camBasis);
+      if (p) { if (first) { ctx.moveTo(p.x, p.y); first = false; } else ctx.lineTo(p.x, p.y); }
+    }
+    ctx.stroke(); ctx.globalAlpha = 1.0;
+  }
+}
+function render() {
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  bgGrad.addColorStop(0, '#0f0f1e'); bgGrad.addColorStop(1, '#1e1e3a');
+  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (ultDimTimer > 0) { ctx.fillStyle = `rgba(0, 0, 15, ${Math.min(0.68, ultDimTimer * 0.03)})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  const forward = Vec3.sub(camera.target, camera.pos).normalize();
+  const right = Vec3.cross(forward, new Vec3(0, 1, 0)).normalize();
+  const up = Vec3.cross(right, forward).normalize();
+  const camBasis = { forward, right, up };
+  ctx.strokeStyle = '#4a4a8a'; ctx.lineWidth = 2; ctx.beginPath(); let first = true;
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    const p = project(new Vec3(Math.cos(a) * 18, 0, Math.sin(a) * 18), camBasis);
+    if (p) { if (first) { ctx.moveTo(p.x, p.y); first = false; } else ctx.lineTo(p.x, p.y); }
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(100, 100, 180, 0.25)'; ctx.lineWidth = 1;
+  for (let g = -16; g <= 16; g += 4) {
+    const maxCoord = Math.sqrt(Math.max(0, 18*18 - g*g));
+    const p1x = project(new Vec3(g, 0, -maxCoord), camBasis), p2x = project(new Vec3(g, 0, maxCoord), camBasis);
+    if (p1x && p2x) { ctx.beginPath(); ctx.moveTo(p1x.x, p1x.y); ctx.lineTo(p2x.x, p2x.y); ctx.stroke(); }
+    const p1z = project(new Vec3(-maxCoord, 0, g), camBasis), p2z = project(new Vec3(maxCoord, 0, g), camBasis);
+    if (p1z && p2z) { ctx.beginPath(); ctx.moveTo(p1z.x, p1z.y); ctx.lineTo(p2z.x, p2z.y); ctx.stroke(); }
+  }
+  drawShockwaves(camBasis);
+  [p1, p2].sort((a, b) => Vec3.sub(b.pos, camera.pos).len() - Vec3.sub(a.pos, camera.pos).len()).forEach(f => drawFighter(f, camBasis));
+  drawProjectiles(camBasis);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i]; pt.pos.add(pt.vel); pt.life--;
+    if (pt.life <= 0) { particles.splice(i, 1); continue; }
+    const pp = project(pt.pos, camBasis);
+    if (pp) { ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pp.x, pp.y, Math.max(2, 0.16 * pp.scale * (pt.life / 22)), 0, Math.PI * 2); ctx.fill(); }
+  }
+}
+function animate() {
+  requestAnimationFrame(animate);
+  if (!gameStarted) {
+    const angle = Date.now() * 0.0005;
+    camera.pos = new Vec3(Math.cos(angle) * 11, 4.5, Math.sin(angle) * 11);
+    camera.target = new Vec3(0, 1.2, 0); render(); return;
+  }
+  if (guardPromptTimer > 0 && --guardPromptTimer === 0) document.getElementById('guard-prompt').style.display = 'none';
+  if (ultDimTimer > 0 && --ultDimTimer === 0) { document.getElementById('ult-cutin').style.display = 'none'; ultCaster = null; }
+  if (hitStop > 0) {
+    hitStop--;
+    if (ultDimTimer > 0 && ultCaster) {
+      const zoomPos = ultCaster.pos.clone().add(getForward(ultCaster.yaw).scale(3.6)).add(new Vec3(1.2, 2.1, 0));
+      camera.pos = Vec3.lerp(camera.pos, zoomPos, 0.22);
+      camera.target = Vec3.lerp(camera.target, ultCaster.pos.clone().add(new Vec3(0, 1.4, 0)), 0.25);
+    }
+    render(); return;
+  }
+  updateFighter(p1, p2, true); updateAI(); updateFighter(p2, p1, false); updateProjectiles(); updateUI();
+  const dirToEnemy = Vec3.sub(p2.pos, p1.pos); dirToEnemy.y = 0; dirToEnemy.normalize();
+  const avgHeight = (p1.pos.y + p2.pos.y) * 0.45;
+  const idealCamPos = p1.pos.clone().sub(dirToEnemy.clone().scale(6.8)).add(new Vec3(0, 3.8 + avgHeight * 0.4, 0));
+  if (shakeTime > 0) { shakeTime--; idealCamPos.x += (Math.random() - 0.5) * 0.55; idealCamPos.y += (Math.random() - 0.5) * 0.55; }
+  camera.pos = Vec3.lerp(camera.pos, idealCamPos, 0.14);
+  camera.target = Vec3.lerp(p1.pos, p2.pos, 0.5).add(new Vec3(0, 1.2 + avgHeight * 0.3, 0));
+  render();
+}
+animate();
+</script>
+</body>
+</html>
