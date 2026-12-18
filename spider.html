@@ -62,7 +62,7 @@ html.rot #opt{touch-action:pan-x}
 </style>
 </head>
 <body>
-<div id="hud"></div>
+<div id="hud"><span id="hSpd"></span><br><span id="hDist"></span><br><span id="hHgt"></span><span id="hPull" hidden><br><span style="color:#d6226a">▶ 着地で<span id="hKey">スペース</span>:加速ジャンプ!</span></span><span id="hCling" hidden></span></div>
 <div id="fps">-- FPS</div>
 <button id="optBtn">オプション (O)</button>
 <div id="opt" hidden>
@@ -130,6 +130,7 @@ renderer.toneMappingExposure=.8;
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate=false; // 毎フレーム自前で更新を指示する
+renderer.debug.checkShaderErrors=false; // 本番ではリンク完了待ちのgetProgramInfoLogを省略(起動時の先読み中だけ一時的にtrueにする)
 document.body.prepend(renderer.domElement);
 const scene=new THREE.Scene();
 const FOGC=lc(0xc4d8ec); // 地平線のもやの色(空の地平線と同じ色にして境目をなくす)
@@ -185,7 +186,7 @@ try{
 // 構成: RenderPass(MSAA 4x) → 深度パス(被写界深度が必要なときだけ) → レンズ(モーションブラー+被写界深度を1パスに統合)
 //       → ブルーム → 仕上げ(カラーグレーディング+ビネット+グレイン)。
 // 使わない効果のパスは enabled=false にして処理を丸ごと飛ばす。composerはここで1つだけ作る。
-let composer=null,bloomPass=null,finalPass=null,lensPass=null,depthPass=null,depthRT=null;
+let composer=null,bloomPass=null,finalPass=null,lensPass=null,depthPass=null,depthRT=null,postWarm=false;
 const P={t:performance.now(),mb:0,dof:0,focus:12,dscale:.5,init:false,prevQ:null,prevProj:null};
 try{
   if(THREE.EffectComposer&&THREE.RenderPass&&THREE.UnrealBloomPass&&THREE.ShaderPass){
@@ -313,7 +314,7 @@ function applyPost(){
   bloomPass.enabled=+gfx.bloom===1;
   finalPass.uniforms.uGrade.value=+gfx.grade?1:0;finalPass.uniforms.uVig.value=+gfx.vig?1:0;
   const D=lensPass.material.defines, mb=[5,8,12][q], dn=[6,10,14][q];
-  if(D.MB_N!==mb||D.DOF_N!==dn){D.MB_N=mb;D.DOF_N=dn;lensPass.material.needsUpdate=true}
+  if(D.MB_N!==mb||D.DOF_N!==dn){D.MB_N=mb;D.DOF_N=dn;lensPass.material.needsUpdate=true;postWarm=true} // 定義が変わったら次の描画で先にリンクを済ませる
   P.dscale=[.25,.35,.5][q];
 }
 const _q=new THREE.Quaternion(), _m1=new THREE.Matrix4(), _m2=new THREE.Matrix4(), _v1=new THREE.Vector3(), _v2=new THREE.Vector3(), _v3=new THREE.Vector3();
@@ -442,7 +443,7 @@ uniform sampler2D tDet;
 varying vec3 vWp,vWn,vOp,vOn;
 VMT
 float pbR,pbM,pbH;
-vec3 tri(vec3 p,vec3 n,float s){vec3 w=pow(abs(n),vec3(6.));w/=(w.x+w.y+w.z);return texture2D(tDet,p.zy*s).rgb*w.x+texture2D(tDet,p.xz*s).rgb*w.y+texture2D(tDet,p.xy*s).rgb*w.z;}
+vec3 tri(vec3 p,vec3 n,float s){vec3 w=pow(abs(n),vec3(6.));w/=(w.x+w.y+w.z);vec3 c=vec3(0.);if(w.x>1e-4)c+=texture2D(tDet,p.zy*s).rgb*w.x;if(w.y>1e-4)c+=texture2D(tDet,p.xz*s).rgb*w.y;if(w.z>1e-4)c+=texture2D(tDet,p.xy*s).rgb*w.z;return c;}
 vec3 bumpN(vec3 vp,vec3 n,float h){vec2 d=vec2(dFdx(h),dFdy(h));vec3 sx=dFdx(vp),sy=dFdy(vp),r1=cross(sy,n),r2=cross(n,sx);float det=dot(sx,r1);return normalize(abs(det)*n-sign(det)*(d.x*r1+d.y*r2));}
 `;
 const VS=`
@@ -812,7 +813,8 @@ function building(F,D,x0,z0,x1,z1,R_){
   for(const a of [-1,1])putM(10,NL,'box',awn,x,3.9,z+a*(d/2+.9),w*.8,.25,1.8);
   return tiers;
 }
-function makeChunk(k,l){
+// 区画の設計図(頂点データのリスト)を作る。重いので、ジオメトリ化(buildChunk)と分けて1フレームに1工程だけ進める
+function genChunk(k,l){
   const R_=rng(k*73856093^l*19349663), D=newList(), N=newList(), F=[newList(),newList(),newList()], tiers=[];NL=N;
   const ax=X(k), sz=Z(l), x0=ax+avW(k)/2, x1=X(k+1)-avW(k+1)/2, z0=sz+stW(l)/2, z1=Z(l+1)-stW(l+1)/2;
   // 区画を不規則に分割し、gapぶんを道にする
@@ -859,28 +861,53 @@ function makeChunk(k,l){
   for(let x=x0+5;x<x1-4;x+=7){
     putM(3,D,'box','#e4e4e0',x,.07,sz,3.5,.08,.2);
   }
+  return {k,l,tiers,lists:[D,N,...F],cx:(X(k)+X(k+1))/2,cz:(Z(l)+Z(l+1))/2};
+}
+// 頂点データからGPU用のメッシュを作ってシーンに追加する(区画の完成)
+function buildChunk(p){
+  const [D,N,...F]=p.lists;
   const mD=build(D,detailMat), mN=build(N,detailMat);
   const meshes=[...F.map((L,n)=>build(L,mats[n])),mD,mN];
-  for(const L of [D,N,...F])freeList(L);
+  for(const L of p.lists)freeList(L);
   for(const m of meshes){m.receiveShadow=true;m.castShadow=m!==mN} // 影は受ける。近景の小物(mN)は影を落とさない
-  return {meshes,tiers,det:mD,near:mN,k,l,cx:(X(k)+X(k+1))/2,cz:(Z(l)+Z(l+1))/2};
+  return {meshes,tiers:p.tiers,det:mD,near:mN,k:p.k,l:p.l,cx:p.cx,cz:p.cz};
 }
 function cell(v,f,s){let i=Math.floor(v/s);while(f(i)>v)i--;while(f(i+1)<=v)i++;return i}
-let ucK=NaN, ucL=NaN, ucDone=false; // 前回の区画位置と、「足りない区画がもう無い」状態かどうか
+let ucK=NaN, ucL=NaN, ucDone=false, cityDirty=false; // 前回の区画位置と、「足りない区画がもう無い」状態かどうか
+const cq=[];let cqSet=new Set(), pend=null; // cq:これから作る区画(近い順)、pend:設計図は出来ていてメッシュ化待ちの区画
+function dropPending(){if(pend){for(const L of pend.lists)freeList(L);pend=null}}
+function cityQueue(ck,cl){
+  const need=[];
+  for(let i=-2;i<=2;i++)for(let j=-3;j<=3;j++){
+    const k=ck+i,l=cl+j,key=k+','+l;
+    if(!chunks.has(key)&&!cqSet.has(key)&&!(pend&&pend.k===k&&pend.l===l))need.push([Math.abs(i)+Math.abs(j),k,l]);
+  }
+  need.sort((a,b)=>a[0]-b[0]);
+  for(const [,k,l] of need){cqSet.add(k+','+l);cq.push([k,l])}
+  // 範囲外になった待ちを捨て、今の位置から近い順に並べ直す
+  for(let i=cq.length-1;i>=0;i--){const k=cq[i][0],l=cq[i][1];if(Math.abs(k-ck)>2||Math.abs(l-cl)>3){cqSet.delete(k+','+l);cq.splice(i,1)}}
+  cq.sort((a,b)=>(Math.abs(a[0]-ck)+Math.abs(a[1]-cl))-(Math.abs(b[0]-ck)+Math.abs(b[1]-cl)));
+}
+// all=true: 不足分をその場で全部作る(ベンチマーク計測用)。通常は待ち行列に入れるだけ
 function updateCity(all){
   const ck=cell(pos.x,X,150), cl=cell(pos.z,Z,130);
   let changed=false;
   // 位置が変わらず、足りない区画も無いなら、区画の洗い出しは省く(chunksはここでしか変更されない)
   if(all||!ucDone||ck!==ucK||cl!==ucL){
-    const need=[];
-    for(let i=-2;i<=2;i++)for(let j=-3;j<=3;j++){
-      const k=ck+i,l=cl+j;if(!chunks.has(k+','+l))need.push([Math.abs(i)+Math.abs(j),k,l]);
+    if(all){
+      const need=[];
+      for(let i=-2;i<=2;i++)for(let j=-3;j<=3;j++){
+        const k=ck+i,l=cl+j;if(!chunks.has(k+','+l))need.push([Math.abs(i)+Math.abs(j),k,l]);
+      }
+      need.sort((a,b)=>a[0]-b[0]);
+      cq.length=0;cqSet.clear();dropPending();
+      for(const [,k,l] of need){chunks.set(k+','+l,buildChunk(genChunk(k,l)));changed=true}
+      ucDone=true;
+    }else{
+      cityQueue(ck,cl);
+      ucDone=cq.length===0&&!pend;
     }
-    need.sort((a,b)=>a[0]-b[0]);
-    // カクつき防止:移動中は1フレームに1区画だけ生成
-    const lim=all?99:1;
-    for(const [,k,l] of need.slice(0,lim)){chunks.set(k+','+l,makeChunk(k,l));changed=true}
-    ucK=ck;ucL=cl;ucDone=need.length<=lim;
+    ucK=ck;ucL=cl;
   }
   for(const [key,b] of chunks){
     if(Math.abs(b.k-ck)>2||Math.abs(b.l-cl)>3){for(const m of b.meshes){scene.remove(m);m.geometry.dispose()}chunks.delete(key);changed=true;ucDone=false}
@@ -891,8 +918,19 @@ function updateCity(all){
     for(const m of c.meshes)if(m!==c.det)if(m!==c.near)m.visible=dd<scene.fog.far+110;
     for(const m of c.meshes)if(m!==c.near)m.castShadow=m===c.det?(QL>=2&&dd<110):dd<200;
   }
-  if(changed)solids=[...chunks.values()].flatMap(c=>c.tiers);
+  if(changed||cityDirty){solids=[...chunks.values()].flatMap(c=>c.tiers);cityDirty=false}
   ground.position.set(pos.x,0,pos.z);ground.material.map.offset.set(pos.x/20,-pos.z/20);
+}
+// 待ち行列の区画を1フレームに1工程だけ進める(設計図生成 → メッシュ化)。毎フレーム呼ぶ
+function cityStep(){
+  if(!pend){
+    const p=cq.shift();if(!p)return;
+    cqSet.delete(p[0]+','+p[1]);
+    if(chunks.has(p[0]+','+p[1]))return;
+    pend=genChunk(p[0],p[1]);
+  }else{
+    chunks.set(pend.k+','+pend.l,buildChunk(pend));pend=null;cityDirty=true;
+  }
 }
 
 // 継ぎ目のない人体:形を滑らかに融合して1枚の皮膚にし、骨で曲げる
@@ -1312,7 +1350,14 @@ scene.add(marker);
 const pos=new V(), vel=new V(), keys={};
 const MOBILE=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||matchMedia('(hover:none) and (pointer:coarse)').matches;
 let yaw=0,pitch=.1,anchor=null,rope=0,target=0,holding=false,grounded=false,wall=false,playing=false,hand=1,dist=0,phase=0;
-function reset(){pos.set(X(0),70,0);vel.set(0,0,-25);yaw=0;pitch=.1;anchor=null;pull=null;pj=0;bst=null;settle=null;cling=null;wrun=null;wrCool=0;dive=false;diveCharge=0;dist=0;updateCity(true)}
+function restartCity(){
+  // 今いる区画だけはすぐに完成させ(足元の建物を確保)、周囲は待ち行列に入れて数フレームかけて作る(一括生成による停止を防ぐ)
+  const ck=cell(pos.x,X,150),cl=cell(pos.z,Z,130),key=ck+','+cl;
+  if(!chunks.has(key))chunks.set(key,buildChunk(genChunk(ck,cl)));
+  cq.length=0;cqSet.clear();dropPending();ucK=NaN;ucDone=false;cityDirty=true;
+  updateCity();
+}
+function reset(){pos.set(X(0),70,0);vel.set(0,0,-25);yaw=0;pitch=.1;anchor=null;pull=null;pj=0;bst=null;settle=null;cling=null;wrun=null;wrCool=0;dive=false;diveCharge=0;dist=0;restartCity()}
 reset();
 
 // 狙う理想の位置(前方の上)に一番近いビル表面を探す
@@ -1357,6 +1402,14 @@ function clearLine(x,y,z,own){
 }
 // ピンポイント着地の演出(リングと火花)
 const fx=[], ringGeo=new THREE.RingGeometry(.75,1,28);
+// シェーダー先読み用の見本(ringGeoは毎回同じ。着地リングと火花のマテリアルを起動時にコンパイルしておく)
+{
+  const rm=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5,side:THREE.DoubleSide,depthWrite:false,fog:false,toneMapped:false}));
+  rm.visible=false;scene.add(rm);
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3),3));
+  const pm=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffffff,size:1.1,transparent:true,depthWrite:false,fog:false,toneMapped:false}));
+  pm.frustumCulled=false;pm.visible=false;scene.add(pm);
+}
 function burst(p,color,size,delay){
   const m=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color,transparent:true,opacity:.5,side:THREE.DoubleSide,depthWrite:false,fog:false,toneMapped:false}));
   m.position.copy(p);m.visible=false;scene.add(m);fx.push({m,t:-(delay||0),size});
@@ -1919,6 +1972,7 @@ function updateCamera(dt){
   camera.fov+=(70+Math.min(24,spd*.3)+boostK*14+C.swing*3-camera.fov)*ez(4);camera.updateProjectionMatrix();
   C.lastVy=vel.y;
 }
+let mAim=null,mTick=0; // マーカー用の候補探索は重い(全ビル走査)ので、3フレームに1回だけ更新して使い回す
 function animate(dt){
   hero.position.copy(pos);
   const sp=Math.hypot(vel.x,vel.z), ease=k=>1-Math.exp(-k*dt);
@@ -1965,15 +2019,25 @@ function animate(dt){
       e.m.material.opacity=.5*(1-k);e.m.quaternion.copy(camera.quaternion);
     }
   }
-  const a=pull?pull.p:(anchor||findAnchor());
+  let a=pull?pull.p:anchor;
+  if(a)mAim=null;
+  else{if(!mAim||mTick++%3===0)mAim=findAnchor();a=mAim}
   marker.visible=!!a;if(a){marker.position.copy(a);marker.rotation.y+=dt*4}
   updateCamera(dt); // カメラ制御は updateCamera に分離(見た目専用。物理・入力の yaw/pitch は読むだけ)
-  hudSet(`速度 ${Math.round(vel.length()*3.6)} km/h<br>移動 ${Math.round(dist)} m<br>高さ ${Math.round(pos.y)} m${(pull||pj>0)?'<br><span style="color:#d6226a">▶ 着地で'+(MOBILE?'ジャンプボタン':'スペース')+':加速ジャンプ!</span>':''}${cling?(MOBILE?'<br>▲:登る ジャンプ:壁ジャンプ ▼:降りる':'<br>W:登る スペース:壁ジャンプ S:降りる'):''}`);
+  hudSet(Math.round(vel.length()*3.6),Math.round(dist),Math.round(pos.y),!!(pull||pj>0),!!cling);
 }
 
-// HUDは文字列が変わったときだけ書き換える(毎フレームのDOM更新を避ける)
-const hudEl=$('hud');let hudLast='';
-function hudSet(s){if(s!==hudLast){hudLast=s;hudEl.innerHTML=s}}
+// HUDはDOMを最初に1回だけ作り、値が変わった文字列だけ書き換える(毎フレームのinnerHTML再構築によるパース・レイアウトを避ける)
+const hudSpd=$('hSpd'),hudDist=$('hDist'),hudHgt=$('hHgt'),hudPull=$('hPull'),hudCling=$('hCling'),hudLast={s:null,d:null,h:null,p:null,c:null};
+$('hKey').textContent=MOBILE?'ジャンプボタン':'スペース';
+hudCling.innerHTML='<br>'+(MOBILE?'▲:登る ジャンプ:壁ジャンプ ▼:降りる':'W:登る スペース:壁ジャンプ S:降りる');
+function hudSet(spd,ds,hgt,pullOn,clingOn){
+  if(spd!==hudLast.s)hudSpd.textContent='速度 '+(hudLast.s=spd)+' km/h';
+  if(ds!==hudLast.d)hudDist.textContent='移動 '+(hudLast.d=ds)+' m';
+  if(hgt!==hudLast.h)hudHgt.textContent='高さ '+(hudLast.h=hgt)+' m';
+  if(pullOn!==hudLast.p)hudPull.hidden=!(hudLast.p=pullOn);
+  if(clingOn!==hudLast.c)hudCling.hidden=!(hudLast.c=clingOn);
+}
 function turn(dx,dy){yaw-=dx*.004;pitch=THREE.MathUtils.clamp(pitch+dy*.003,-.9,1.1)}
 $('start').onclick=()=>{if(!$('opt').hidden)return;$('start').style.display='none';playing=true;reset();lock()};
 function lock(){if(MOBILE)return;try{const p=renderer.domElement.requestPointerLock?.();p?.catch?.(()=>{})}catch(e){}}
@@ -1990,7 +2054,7 @@ addEventListener('blur',()=>{for(const k in keys)keys[k]=false;holding=false;anc
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 
 // 走る車と歩行者(自分の周りだけに配置して使い回す)
-const NC=150, NP=260, up_=new V(0,1,0), Q=new THREE.Quaternion(), PV=new V();
+const NC=150, NP=260, PV=new V();
 function crowd(geo,n,colors){
   const car=!!geo.attributes.color; // 車は塗装のつやと反射、人は布の質感
   const m=new THREE.InstancedMesh(geo,car?mkDetail():new THREE.MeshStandardMaterial({roughness:.8,metalness:0,envMapIntensity:.6}),n);
@@ -2047,6 +2111,9 @@ function blocked(o,margin){
   return gap>=0&&gap<1.5;
 }
 let trCk=0,trCl=0; // このフレームの主人公のいる区画番号(trafficの先頭で1回だけ求める)
+// 車と歩行者の向きはY軸まわりの4通りだけ。クォータニオンを毎フレーム計算せず定数表から引く([y成分,w成分])
+const QA=[0,Math.PI/2,Math.PI,-Math.PI/2].map(a=>[Math.sin(a/2),Math.cos(a/2)]);
+let qY=0,qW=1;
 function move(o,isCar,dt){
   const lineD=o.line-(o.ns?trCk:trCl);
   if(Math.abs(o.u-(o.ns?pos.z:pos.x))>220||lineD<-2||lineD>3)spawn(o,isCar,false);
@@ -2063,7 +2130,7 @@ function move(o,isCar,dt){
   if(go)o.u+=o.dir*o.v*dt;
   const a=(o.ns?X:Z)(o.line)+o.off;
   PV.set(o.ns?a:o.u,0,o.ns?o.u:a);
-  Q.setFromAxisAngle(up_,o.ns?(o.dir>0?0:Math.PI):o.dir*Math.PI/2);
+  const q=QA[o.ns?(o.dir>0?0:2):(o.dir>0?1:3)];qY=q[0];qW=q[1];
 }
 // Matrix4.composeと同じ計算を、InstancedMeshの行列配列へ直接書く(一時行列を経由しない)
 function setInstance(mesh,i,px,py,pz,x,y,z,w,sx,sy,sz){
@@ -2074,38 +2141,35 @@ function setInstance(mesh,i,px,py,pz,x,y,z,w,sx,sy,sz){
   te[o+8]=(xz+wy)*sz;te[o+9]=(yz-wx)*sz;te[o+10]=(1-(xx+yy))*sz;te[o+11]=0;
   te[o+12]=px;te[o+13]=py;te[o+14]=pz;te[o+15]=1;
 }
-// 歩行者の体の部品1つ:X軸まわりのswingの回転を、歩く向きの回転(qa)の内側にかけて配置する
-function pedPart(mesh,n,bx,bz,rx,rz,side,h,swing,qax,qay,qaz,qaw){
-  const hs=swing/2, sn=Math.sin(hs), qbx=1*sn, qby=0*sn, qbz=0*sn, qbw=Math.cos(hs);
-  setInstance(mesh,n,bx+rx*side,.3+h,bz+rz*side,
-    qax*qbw+qaw*qbx+qay*qbz-qaz*qby, qay*qbw+qaw*qby+qaz*qbx-qax*qbz, qaz*qbw+qaw*qbz+qax*qby-qay*qbx, qaw*qbw-qax*qbx-qay*qby-qaz*qbz,
-    mesh.userData.k,mesh.userData.k,mesh.userData.k);
+// 歩行者の体の部品1つ:X軸まわりのswingの回転を、歩く向きのY回転(qy,qw)の内側にかけて配置する
+// (向きはY回転だけなので、クォータニオン積を展開した式にすると掛け算が4回で済む)
+function pedPart(mesh,n,bx,bz,rx,rz,side,h,swing,qy,qw,k){
+  const hs=swing*.5, sn=Math.sin(hs), cs=Math.cos(hs);
+  setInstance(mesh,n,bx+rx*side,h+.3,bz+rz*side,qw*sn,qy*cs,-qy*sn,qw*cs,k,k,k);
 }
 const CROWDS=[cars3,torso,head,legs,arms];
 function traffic(dt){
   clock+=dt;
   trCk=cell(pos.x,X,150);trCl=cell(pos.z,Z,130);
-  const lv=+gfx.crowd, seen=scene.fog.far+20;
+  const lv=+gfx.crowd, seen=scene.fog.far+20, seen2=seen*seen;
   let nc=0,np=0;
   for(let i=0;i<NC;i++){
     if(autos[i].hide=i%4>=lv)continue;
     move(autos[i],true,dt);
-    const k=Math.hypot(PV.x-pos.x,PV.z-pos.z)>seen?0:1; // 霧の先は大きさ0にして描かない
-    setInstance(cars3,nc++,PV.x,PV.y,PV.z,Q.x,Q.y,Q.z,Q.w,k,k,k);
+    const dx=PV.x-pos.x,dz=PV.z-pos.z,k=dx*dx+dz*dz>seen2?0:1; // 霧の先は大きさ0にして描かない
+    setInstance(cars3,nc++,PV.x,PV.y,PV.z,0,qY,0,qW,k,k,k);
   }
   for(let i=0;i<NP;i++){
     if(i%4>=lv)continue;
     const o=peds[i];
     move(o,false,dt);
     if(o.moving)o.ph+=dt*o.v*2.2;
-    const j=np++, vis=Math.hypot(PV.x-pos.x,PV.z-pos.z)<=seen;
+    const dx=PV.x-pos.x,dz=PV.z-pos.z,j=np++,k=dx*dx+dz*dz<=seen2?1.5:0;
     const s=o.moving?Math.sin(o.ph)*.6:0, bx=PV.x, bz=PV.z;
-    const ang=o.ns?(o.dir>0?0:Math.PI):o.dir*Math.PI/2, rx=Math.cos(ang), rz=-Math.sin(ang);
-    const qx=Q.x,qy=Q.y,qz=Q.z,qw=Q.w;
-    for(const m of [torso,head,legs,arms])m.userData.k=vis?1.5:0;
-    pedPart(torso,j,bx,bz,rx,rz,0,1.72,0,qx,qy,qz,qw);pedPart(head,j,bx,bz,rx,rz,0,2.55,0,qx,qy,qz,qw);
-    pedPart(legs,j*2,bx,bz,rx,rz,-.2,1.2,-s,qx,qy,qz,qw);pedPart(legs,j*2+1,bx,bz,rx,rz,.2,1.2,s,qx,qy,qz,qw);
-    pedPart(arms,j*2,bx,bz,rx,rz,-.52,2.18,s,qx,qy,qz,qw);pedPart(arms,j*2+1,bx,bz,rx,rz,.52,2.18,-s,qx,qy,qz,qw);
+    const rx=o.ns?o.dir:0, rz=o.ns?0:-o.dir; // 歩く向きのベクトル(4通りなので三角関数は不要)
+    pedPart(torso,j,bx,bz,rx,rz,0,1.72,0,qY,qW,k);pedPart(head,j,bx,bz,rx,rz,0,2.55,0,qY,qW,k);
+    pedPart(legs,j*2,bx,bz,rx,rz,-.2,1.2,-s,qY,qW,k);pedPart(legs,j*2+1,bx,bz,rx,rz,.2,1.2,s,qY,qW,k);
+    pedPart(arms,j*2,bx,bz,rx,rz,-.52,2.18,s,qY,qW,k);pedPart(arms,j*2+1,bx,bz,rx,rz,.52,2.18,-s,qY,qW,k);
   }
   cars3.count=nc;torso.count=head.count=np;legs.count=arms.count=np*2;
   for(let i=0;i<5;i++)CROWDS[i].instanceMatrix.needsUpdate=true;
@@ -2125,8 +2189,36 @@ function updateLighting(){
   renderer.shadowMap.needsUpdate=(shadowFrame++%shadowEvery)===0;
 }
 function draw(now){
-  if(composer){updatePost(now);composer.render()}
+  if(composer){
+    updatePost(now);
+    if(postWarm){ // ポスト品質(シェーダー定義)が変わった直後だけ、先に一度描いてレンズ用シェーダーのリンク待ちを吸収する
+      postWarm=false;
+      const mb=lensPass.enabled,dp=depthPass.enabled;
+      lensPass.enabled=true;depthPass.enabled=true;
+      composer.writeBuffer=composer.renderTarget1;composer.readBuffer=composer.renderTarget2;
+      composer.render();
+      lensPass.enabled=mb;depthPass.enabled=dp;
+      composer.writeBuffer=composer.renderTarget1;composer.readBuffer=composer.renderTarget2;
+    }
+    composer.render();
+  }
   else renderer.render(scene,camera);
+}
+// シェーダーの先読み:起動時に全マテリアルとポスト処理を実際に描いてリンク完了まで待ち、プレイ中の同期リンク待ち(長時間の停止)を防ぐ
+function prewarm(){
+  const ce=renderer.debug.checkShaderErrors;
+  try{
+    renderer.debug.checkShaderErrors=true;
+    renderer.compile(scene,camera); // 普段は見えない糸・水玉・着地エフェクト・マーカーなども含めて全マテリアルを用意する
+    if(composer){
+      const mb=lensPass.enabled,dp=depthPass.enabled,bl=bloomPass.enabled;
+      lensPass.enabled=true;depthPass.enabled=true;bloomPass.enabled=true;
+      composer.writeBuffer=composer.renderTarget1;composer.readBuffer=composer.renderTarget2;
+      composer.render(); // 深度パス・レンズパス・ブルーム・仕上げも1回描いてコンパイルさせる
+      lensPass.enabled=mb;depthPass.enabled=dp;bloomPass.enabled=bl;
+    }
+  }catch(e){console.warn('シェーダーの先読みに失敗しました',e)}
+  finally{renderer.debug.checkShaderErrors=ce;postWarm=false}
 }
 // グラフィック設定(オプション画面で変更。自動では変わらない)
 const gfx={res:1.5,shadow:2,bloom:1,pq:2,mblur:1,dof:1,grade:1,vig:1,fps:0,crowd:4,sint:1,dist:2};
@@ -2311,6 +2403,7 @@ $('optBtn').onclick=e=>{e.currentTarget.blur();toggleOptions()};
 $('optClose').onclick=toggleOptions;
 addEventListener('keydown',e=>{if(e.code==='KeyO'&&!e.repeat)toggleOptions()});
 applyGfx();
+prewarm(); // 起動直後(スタート画面の裏)で全シェーダーをコンパイル・リンクしておく
 const fpsEl=$('fps');let fAcc=0,fN=0;
 function fpsTick(ms){
   fAcc+=ms;fN++;
@@ -2335,12 +2428,12 @@ let nextT=0;
     if(padLook)mouseT=now;
     // 低FPSでも実時間どおりに進める(物理は1/60秒以下に分割してすり抜けを防ぐ)
     const n=Math.max(2,Math.ceil(dt*60-.01));for(let i=0;i<n;i++)step(dt/n);
-    updateCity();
     // 移動方向にカメラがゆるやかに追従
     if(climbing)yaw+=wrap(Math.atan2(cn.x,cn.z)-yaw)*Math.min(1,dt*3);
     else if(wrun)yaw+=wrap(Math.atan2(wrun.n.z*wrun.dir,-wrun.n.x*wrun.dir)-yaw)*Math.min(1,dt*3);
     else if(!keys.KeyS&&Math.hypot(vel.x,vel.z)>8&&(keys.KeyA||keys.KeyD||now-mouseT>1200))yaw+=wrap(Math.atan2(-vel.x,-vel.z)-yaw)*Math.min(1,dt*1.8);
   }
+  cityStep();updateCity(); // 区画は1フレームに1工程だけ進める(プレイ中以外も進めておく)
   traffic(dt);animate(dt);updateLighting();draw(now);
   requestAnimationFrame(loop);
 })(last);
